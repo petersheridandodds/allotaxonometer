@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Allotaxonometer</title>
+<meta name="claude:search" content="Interactive allotaxonometer comparing two systems of types, such as baby names in two years. Shows a diamond-shaped rank-rank or probability-probability histogram with contour lines, a ranked list of the types that contribute most to the divergence, and a spread plot against the tuning parameter alpha. Choose an instrument such as rank-turbulence or probability-turbulence divergence, slide alpha, hover cells and search types.">
 <style>
   :root { --ink: #1b1b1b; --muted: #6b6b6b; --line: #d9d9d9; --blue: #2b67c6; --pale: #c3e6f3; }
   * { box-sizing: border-box; }
@@ -46,6 +47,7 @@
   <label>Find <input id="find" type="search" placeholder="type name" list="types" size="14"></label>
   <datalist id="types"></datalist>
   <button id="svgBtn">Download SVG</button>
+  <button id="copyBtn">Copy SVG</button>
   <button id="printBtn">Print / PDF</button>
   <span id="status"></span>
 </header>

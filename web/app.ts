@@ -43,7 +43,7 @@ function writeHash() {
   const a = currentAlpha();
   const p = new URLSearchParams({ measure: measureSel.value, alpha: a === Infinity ? 'inf' : String(+a.toFixed(6)) });
   if (state && !state.names[0].startsWith('file:')) p.set('example', $<HTMLSelectElement>('example').value);
-  history.replaceState(null, '', '#' + p.toString());
+  try { history.replaceState(null, '', '#' + p.toString()); } catch { /* sandboxed frames */ }
 }
 const currentAlpha = () => stopsFor(measureSel.value)[+alphaIn.value];
 
@@ -178,7 +178,11 @@ $('svgBtn').addEventListener('click', () => {
   a.download = `allotaxonograph-${measureSel.value}-alpha-${fmtAlpha(currentAlpha()).replace('/', '_')}.svg`;
   a.click();
 });
-$('printBtn').addEventListener('click', () => print());
+$('printBtn').addEventListener('click', () => { try { print(); } catch { status.textContent = 'Printing is blocked here; use Copy SVG.'; } });
+$('copyBtn').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(fig.innerHTML); status.textContent = 'SVG copied to the clipboard.'; }
+  catch { status.textContent = 'Copy was refused by the browser.'; }
+});
 
 // files
 const drop = $('drop'), files = $<HTMLInputElement>('files');
