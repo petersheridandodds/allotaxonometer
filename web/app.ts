@@ -94,7 +94,8 @@ function load(s1: System, s2: System, names: [string, string], typeName: string)
 async function loadExample() {
   const [a, b] = $<HTMLSelectElement>('example').value.split('|');
   status.textContent = 'loading…';
-  const [ta, tb] = await Promise.all([a, b].map(f => fetch(`data/${f}.tsv`).then(r => r.text())));
+  const embedded = (window as any).ALLOTAX_DATA as Record<string, string> | undefined;
+  const [ta, tb] = await Promise.all([a, b].map(f => embedded?.[f] ?? fetch(`data/${f}.tsv`).then(r => r.text())));
   const nice = (f: string) => { const [sex, y] = f.split('-'); return `${sex === 'boys' ? 'Boy' : 'Girl'} names, ${y}`; };
   load(parseSystem(ta), parseSystem(tb), [nice(a), nice(b)], 'name');
 }
