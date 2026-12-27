@@ -371,8 +371,8 @@ function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, 
 function spreadPlot(sp: SpreadCurve, alpha: number, x: number, y: number, w: number, h: number): string[] {
   const o: string[] = [];
   const aLast = sp.alphas[sp.alphas.length - 1], aMax = aLast <= 1 ? 1 : aLast;
-  const vals = [...sp.mad, sp.madInfinity ?? NaN].filter(Number.isFinite);
-  const yMax = Math.max(0.05, Math.ceil(Math.max(...vals) * 20) / 20);
+  const vals = [...sp.variance, sp.varianceInfinity ?? NaN].filter(Number.isFinite);
+  const yMax = niceMax(Math.max(...vals));
   const wMain = w - 34;                          // room for the separate alpha = infinity point
   const px = (a: number) => (a === Infinity ? x + w - 8 : x + (a / aMax) * wMain);
   const py = (v: number) => y + h - (v / yMax) * h;
@@ -381,23 +381,29 @@ function spreadPlot(sp: SpreadCurve, alpha: number, x: number, y: number, w: num
     o.push(`<line x1="${px(t)}" y1="${y + h}" x2="${px(t)}" y2="${y + h + 4}" stroke="#333" stroke-width="0.7"/>`);
     o.push(`<text x="${px(t)}" y="${y + h + 16}" font-size="11" text-anchor="middle">${alphaLabel(t)}</text>`);
   }
-  if (sp.madInfinity !== null) o.push(`<line x1="${x + wMain + 8}" y1="${y}" x2="${x + wMain + 8}" y2="${y + h}" stroke="#bbb" stroke-width="0.6" stroke-dasharray="2 2"/>`);
-  if (sp.madInfinity !== null) o.push(`<text x="${px(Infinity)}" y="${y + h + 16}" font-size="11" text-anchor="middle">∞</text>`);
+  if (sp.varianceInfinity !== null) o.push(`<line x1="${x + wMain + 8}" y1="${y}" x2="${x + wMain + 8}" y2="${y + h}" stroke="#bbb" stroke-width="0.6" stroke-dasharray="2 2"/>`);
+  if (sp.varianceInfinity !== null) o.push(`<text x="${px(Infinity)}" y="${y + h + 16}" font-size="11" text-anchor="middle">∞</text>`);
   for (const t of [0, yMax / 2, yMax]) {
-    o.push(`<text x="${x - 4}" y="${py(t) + 4}" font-size="10" text-anchor="end">${+t.toFixed(3)}</text>`);
+    o.push(`<text x="${x - 4}" y="${py(t) + 4}" font-size="10" text-anchor="end">${+t.toPrecision(2)}</text>`);
   }
-  const pts = sp.alphas.map((a, i) => [a, sp.mad[i]]).filter(([, v]) => Number.isFinite(v));
+  const pts = sp.alphas.map((a, i) => [a, sp.variance[i]]).filter(([, v]) => Number.isFinite(v));
   o.push(`<polyline points="${pts.map(([a, v]) => `${px(a).toFixed(1)},${py(v).toFixed(1)}`).join(' ')}" fill="none" stroke="#2b67c6" stroke-width="1.4"/>`);
-  if (sp.madInfinity !== null && Number.isFinite(sp.madInfinity)) o.push(`<circle cx="${px(Infinity)}" cy="${py(sp.madInfinity)}" r="2.6" fill="#2b67c6"/>`);
+  if (sp.varianceInfinity !== null && Number.isFinite(sp.varianceInfinity)) o.push(`<circle cx="${px(Infinity)}" cy="${py(sp.varianceInfinity)}" r="2.6" fill="#2b67c6"/>`);
   // current alpha
-  const cur = alpha === Infinity ? sp.madInfinity : interp(sp.alphas, sp.mad, alpha);
+  const cur = alpha === Infinity ? sp.varianceInfinity : interp(sp.alphas, sp.variance, alpha);
   if (alpha === Infinity || alpha <= aMax) {
     o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="#000" stroke-width="0.8" stroke-opacity="0.6"/>`);
     if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="4" fill="#000"/>`);
   }
-  o.push(`<text x="${x + w / 2}" y="${y - 7}" font-size="12" text-anchor="middle" fill="${COLORS.midGrey}">Spread of top ${sp.K} along contours (MAD)</text>`);
+  o.push(`<text x="${x + w / 2}" y="${y - 7}" font-size="12" text-anchor="middle" fill="${COLORS.midGrey}">Variance of top-${sp.K} positions along contours</text>`);
   o.push(`<text x="${x + wMain / 2}" y="${y + h + 30}" font-size="12" text-anchor="middle" font-style="italic">α</text>`);
   return o;
+}
+function niceMax(v: number): number {
+  if (!(v > 0)) return 1;
+  const e = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (v <= m * e) return m * e;
+  return 10 * e;
 }
 function interp(xs: number[], ys: number[], x: number): number {
   if (x <= xs[0]) return ys[0];

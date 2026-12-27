@@ -332,21 +332,21 @@ function spreadCurve(meas, x1, x2, totals, K = 50, alphas = DEFAULT_ALPHAS) {
   const maxTot = Math.max(...totals);
   const vf = meas.basis === "probability" ? Math.log10(0.5 / maxTot) : Math.log10(minPos);
   const lo = meas.basis === "probability" ? -Math.log10(maxTot) : Math.log10(minPos);
-  const one = (a) => madAt(meas, x1, x2, a, K, vf, hi - lo);
+  const one = (a) => spreadAt(meas, x1, x2, a, K, vf, hi - lo);
   const aTop = meas.alphaRange?.[1] ?? Infinity;
   alphas = alphas.filter((a) => a < aTop);
-  const mad = alphas.map(one);
-  const madInfinity = meas.tunable && meas.alphaRange?.[1] === Infinity ? one(Infinity) : null;
-  return { alphas, mad, madInfinity, K };
+  const r = alphas.map(one);
+  const inf = meas.tunable && meas.alphaRange?.[1] === Infinity ? one(Infinity) : null;
+  return { alphas, K, variance: r.map((x) => x[0]), varianceInfinity: inf ? inf[0] : null, mad: r.map((x) => x[1]), madInfinity: inf ? inf[1] : null };
 }
-function madAt(meas, x1, x2, a, K, vf, range) {
+function spreadAt(meas, x1, x2, a, K, vf, range) {
   const N = x1.length;
-  if (N <= K) return NaN;
+  if (N <= K) return [NaN, NaN];
   const d = new Float64Array(N);
   for (let i = 0; i < N; i++) d[i] = meas.term(x1[i], x2[i], a);
   const idx = Uint32Array.from({ length: N }, (_, i) => i).sort((i, j) => d[j] - d[i] || i - j);
   const c = d[idx[K]];
-  if (!(c > 0)) return NaN;
+  if (!(c > 0)) return [NaN, NaN];
   const U = new Float64Array(K), V = new Float64Array(K);
   for (let k = 0; k < K; k++) {
     const i = idx[k], big = Math.max(x1[i], x2[i]), small = Math.min(x1[i], x2[i]);
@@ -371,7 +371,7 @@ function madAt(meas, x1, x2, a, K, vf, range) {
       return y > 0 ? Math.log10(y) : -Infinity;
     };
     let l = vf, h = 0;
-    if (vOf(0) < vf) return NaN;
+    if (vOf(0) < vf) return [NaN, NaN];
     for (let i = 0; i < 60; i++) {
       const mid = 0.5 * (l + h);
       if (vOf(mid) >= vf) h = mid;
@@ -404,7 +404,7 @@ function madAt(meas, x1, x2, a, K, vf, range) {
     s[k] = L[bj] / range;
   }
   const mean = s.reduce((x, y) => x + y, 0) / K;
-  return s.reduce((x, y) => x + Math.abs(y - mean), 0) / K;
+  return [s.reduce((x, y) => x + (y - mean) ** 2, 0) / K, s.reduce((x, y) => x + Math.abs(y - mean), 0) / K];
 }
 
 // src/allotaxonograph.ts
@@ -730,8 +730,8 @@ function instrumentBlock(meas, alpha, Dval, x, y) {
 function spreadPlot(sp, alpha, x, y, w, h) {
   const o = [];
   const aLast = sp.alphas[sp.alphas.length - 1], aMax = aLast <= 1 ? 1 : aLast;
-  const vals = [...sp.mad, sp.madInfinity ?? NaN].filter(Number.isFinite);
-  const yMax = Math.max(0.05, Math.ceil(Math.max(...vals) * 20) / 20);
+  const vals = [...sp.variance, sp.varianceInfinity ?? NaN].filter(Number.isFinite);
+  const yMax = niceMax(Math.max(...vals));
   const wMain = w - 34;
   const px = (a) => a === Infinity ? x + w - 8 : x + a / aMax * wMain;
   const py = (v) => y + h - v / yMax * h;
@@ -740,22 +740,28 @@ function spreadPlot(sp, alpha, x, y, w, h) {
     o.push(`<line x1="${px(t)}" y1="${y + h}" x2="${px(t)}" y2="${y + h + 4}" stroke="#333" stroke-width="0.7"/>`);
     o.push(`<text x="${px(t)}" y="${y + h + 16}" font-size="11" text-anchor="middle">${alphaLabel(t)}</text>`);
   }
-  if (sp.madInfinity !== null) o.push(`<line x1="${x + wMain + 8}" y1="${y}" x2="${x + wMain + 8}" y2="${y + h}" stroke="#bbb" stroke-width="0.6" stroke-dasharray="2 2"/>`);
-  if (sp.madInfinity !== null) o.push(`<text x="${px(Infinity)}" y="${y + h + 16}" font-size="11" text-anchor="middle">\u221E</text>`);
+  if (sp.varianceInfinity !== null) o.push(`<line x1="${x + wMain + 8}" y1="${y}" x2="${x + wMain + 8}" y2="${y + h}" stroke="#bbb" stroke-width="0.6" stroke-dasharray="2 2"/>`);
+  if (sp.varianceInfinity !== null) o.push(`<text x="${px(Infinity)}" y="${y + h + 16}" font-size="11" text-anchor="middle">\u221E</text>`);
   for (const t of [0, yMax / 2, yMax]) {
-    o.push(`<text x="${x - 4}" y="${py(t) + 4}" font-size="10" text-anchor="end">${+t.toFixed(3)}</text>`);
+    o.push(`<text x="${x - 4}" y="${py(t) + 4}" font-size="10" text-anchor="end">${+t.toPrecision(2)}</text>`);
   }
-  const pts = sp.alphas.map((a, i) => [a, sp.mad[i]]).filter(([, v]) => Number.isFinite(v));
+  const pts = sp.alphas.map((a, i) => [a, sp.variance[i]]).filter(([, v]) => Number.isFinite(v));
   o.push(`<polyline points="${pts.map(([a, v]) => `${px(a).toFixed(1)},${py(v).toFixed(1)}`).join(" ")}" fill="none" stroke="#2b67c6" stroke-width="1.4"/>`);
-  if (sp.madInfinity !== null && Number.isFinite(sp.madInfinity)) o.push(`<circle cx="${px(Infinity)}" cy="${py(sp.madInfinity)}" r="2.6" fill="#2b67c6"/>`);
-  const cur = alpha === Infinity ? sp.madInfinity : interp(sp.alphas, sp.mad, alpha);
+  if (sp.varianceInfinity !== null && Number.isFinite(sp.varianceInfinity)) o.push(`<circle cx="${px(Infinity)}" cy="${py(sp.varianceInfinity)}" r="2.6" fill="#2b67c6"/>`);
+  const cur = alpha === Infinity ? sp.varianceInfinity : interp(sp.alphas, sp.variance, alpha);
   if (alpha === Infinity || alpha <= aMax) {
     o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="#000" stroke-width="0.8" stroke-opacity="0.6"/>`);
     if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="4" fill="#000"/>`);
   }
-  o.push(`<text x="${x + w / 2}" y="${y - 7}" font-size="12" text-anchor="middle" fill="${COLORS.midGrey}">Spread of top ${sp.K} along contours (MAD)</text>`);
+  o.push(`<text x="${x + w / 2}" y="${y - 7}" font-size="12" text-anchor="middle" fill="${COLORS.midGrey}">Variance of top-${sp.K} positions along contours</text>`);
   o.push(`<text x="${x + wMain / 2}" y="${y + h + 30}" font-size="12" text-anchor="middle" font-style="italic">\u03B1</text>`);
   return o;
+}
+function niceMax(v) {
+  if (!(v > 0)) return 1;
+  const e = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (v <= m * e) return m * e;
+  return 10 * e;
 }
 function interp(xs, ys, x) {
   if (x <= xs[0]) return ys[0];
