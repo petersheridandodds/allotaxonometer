@@ -1,1 +1,17 @@
-{"name":"allotax","type":"module","private":true}
+{
+  "name": "allotaxonometer",
+  "version": "0.1.0",
+  "description": "Allotaxonographs (map and list) for rank-turbulence, probability-turbulence and other divergences, as SVG/PDF from Node and as an interactive web page.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "allotax": "dist/allotax.mjs"
+  },
+  "scripts": {
+    "build": "esbuild bin/allotax.ts --bundle --platform=node --format=esm --outfile=dist/allotax.mjs && esbuild web/app.ts --bundle --format=esm --minify --outfile=docs/app.js",
+    "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2"
+  }
+}

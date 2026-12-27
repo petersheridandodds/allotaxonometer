@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+// allotax: allotaxonographs from the command line.
+//
+//   allotax <system1> <system2> [options]
+//
+// Inputs: one type per line, "type<TAB or comma>count" (a header line is skipped).
+// Options:
+//   --measure <id>      rtd | ptd | gjsd | hellinger | l1 | l2 | chi2 | canberra   (default ptd)
+//   --alpha <a>         e.g. 1/3, 0.75, inf          (default 1/3)
+//   --sweep             flipbook: one page per alpha in 0, 1/12, ..., 2, 3, 5, inf (PDF only)
+//   --names "A|B"       system names                 (default: file names)
+//   --type <word>       type name, e.g. word         (default type)
+//   -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)
+//   --chrome <path>     browser used to print PDFs   (default: found automatically)
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { combine, type System } from '../src/core.ts';
+import { parseSystem } from '../src/io.ts';
+import { allotaxonograph } from '../src/allotaxonograph.ts';
+import { MEASURES, measureById, values } from '../src/measures.ts';
+import { spreadCurve } from '../src/spread.ts';
+
+function parseArgs(argv: string[]) {
+  const pos: string[] = [], opt: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-o') opt.out = argv[++i];
+    else if (a.startsWith('--')) { const k = a.slice(2); if (k === 'sweep' || k === 'help') opt[k] = true; else opt[k] = argv[++i]; }
+    else pos.push(a);
+  }
+  return { pos, opt };
+}
+
+export const readSystem = (path: string): System => parseSystem(readFileSync(path, 'utf8'));
+
+const parseAlpha = (s: string) => (/^inf/i.test(s) ? Infinity : s.includes('/') ? +s.split('/')[0] / +s.split('/')[1] : +s);
+
+function findChrome(given?: string): string {
+  const c = [given, process.env.CHROME,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean) as string[];
+  const f = c.find(p => existsSync(p));
+  if (!f) throw new Error('No Chrome/Chromium found for PDF output; pass --chrome <path> or write .svg');
+  return f;
+}
+
+/** Print SVG pages to one PDF with headless Chrome (fonts come from the system). */
+export function svgsToPdf(svgs: string[], out: string, chrome: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'allotax-'));
+  const w = 1540, h = 940;
+  const html = `<!doctype html><meta charset="utf-8"><style>@page{size:${w}px ${h}px;margin:0}body{margin:0}
+    .p{width:${w}px;height:${h}px;page-break-after:always;overflow:hidden}.p:last-child{page-break-after:auto}</style>
+    ${svgs.map(s => `<div class="p">${s}</div>`).join('\n')}`;
+  writeFileSync(join(dir, 'f.html'), html);
+  execFileSync(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-pdf-header-footer',
+    `--print-to-pdf=${resolve(out)}`, 'file://' + join(dir, 'f.html')], { stdio: 'ignore' });
+  rmSync(dir, { recursive: true, force: true });
+}
+
+function main() {
+  const { pos, opt } = parseArgs(process.argv.slice(2));
+  if (opt.help || pos.length !== 2) {
+    console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n'));
+    console.log('Measures: ' + MEASURES.map(m => `${m.id} (${m.name})`).join(', '));
+    process.exit(pos.length === 2 ? 0 : 1);
+  }
+  const [f1, f2] = pos;
+  const names = typeof opt.names === 'string' ? opt.names.split('|') : [basename(f1), basename(f2)];
+  const meas = measureById((opt.measure as string) ?? 'ptd');
+  const out = (opt.out as string) ?? 'allotaxonograph.pdf';
+  const m = combine(readSystem(f1), readSystem(f2));
+  const base = { measure: meas.id, system1Name: names[0], system2Name: names[1], typeName: (opt.type as string) ?? 'type' };
+  // spread curve once (it does not depend on the current alpha)
+  const [x1, x2] = values(m, meas.basis);
+  const totals: [number, number] = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
+  const spread = meas.tunable ? spreadCurve(meas, x1, x2, totals, 50) : false;
+  const alphas = opt.sweep
+    ? [...Array.from({ length: 25 }, (_, i) => i / 12), 3, 5, Infinity].filter(a => a <= (meas.alphaRange?.[1] ?? Infinity) && !(meas.id === 'gjsd' && a >= 1))
+    : [parseAlpha((opt.alpha as string) ?? '1/3')];
+  const svgs = alphas.map(alpha => allotaxonograph(m, { ...base, alpha, spread }));
+  if (out.endsWith('.svg')) { writeFileSync(out, svgs[0]); }
+  else svgsToPdf(svgs, out, findChrome(opt.chrome as string | undefined));
+  console.log(`${out}: ${m.types.length.toLocaleString('en-US')} types, ${meas.name}, ${alphas.length} page(s)`);
+}
+
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('allotax.mjs')) main();

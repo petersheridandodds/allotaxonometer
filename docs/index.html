@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Allotaxonometer</title>
+<style>
+  :root { --ink: #1b1b1b; --muted: #6b6b6b; --line: #d9d9d9; --blue: #2b67c6; --pale: #c3e6f3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Latin Modern Roman', 'CMU Serif', Georgia, serif; color: var(--ink); background: #fafafa; }
+  header { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; padding: 12px 20px; background: white; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 20px; margin: 0 8px 0 0; font-weight: normal; letter-spacing: .02em; }
+  label { font-size: 14px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  select, input[type=text], input[type=search] { font: inherit; font-size: 14px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: white; }
+  input[type=range] { width: 260px; accent-color: var(--blue); }
+  #alphaOut { min-width: 3.5em; font-size: 16px; color: var(--ink); font-style: italic; }
+  button { font: inherit; font-size: 14px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 4px; background: white; cursor: pointer; }
+  button:hover { border-color: var(--blue); }
+  main { padding: 14px 20px 40px; }
+  #fig { background: white; border: 1px solid var(--line); border-radius: 6px; overflow: auto; }
+  #fig svg { display: block; width: 100%; height: auto; max-width: 1540px; }
+  #fig .cell:hover { stroke: #000 !important; stroke-width: 1.6; }
+  #fig .row { cursor: pointer; }
+  #fig .row:hover rect:first-child { fill: rgba(43,103,198,.08) !important; }
+  #fig .hl { stroke: #d62728 !important; stroke-width: 2.4 !important; }
+  #drop { margin-top: 10px; padding: 14px; border: 1.5px dashed #b9b9b9; border-radius: 6px; color: var(--muted); font-size: 14px; text-align: center; }
+  #drop.over { border-color: var(--blue); color: var(--blue); }
+  #tip { position: fixed; pointer-events: none; background: white; border: 1px solid #bbb; border-radius: 4px; padding: 6px 9px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; max-width: 340px; z-index: 10; }
+  #tip table { border-collapse: collapse; } #tip td { padding: 0 6px 0 0; white-space: nowrap; } #tip .num { text-align: right; color: var(--muted); }
+  #status { font-size: 13px; color: var(--muted); }
+  .note { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  @media print { header, #drop, .note { display: none; } main { padding: 0; } #fig { border: 0; } @page { size: landscape; margin: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Allotaxonometer</h1>
+  <label>Example <select id="example">
+    <option value="boys-1968|boys-2018">Boy names: 1968 vs 2018</option>
+    <option value="boys-1998|boys-2018">Boy names: 1998 vs 2018</option>
+    <option value="girls-1968|girls-2018">Girl names: 1968 vs 2018</option>
+    <option value="girls-1998|girls-2018">Girl names: 1998 vs 2018</option>
+  </select></label>
+  <label>Instrument <select id="measure"></select></label>
+  <label id="alphaWrap">α <input id="alpha" type="range" min="0" step="1"><span id="alphaOut"></span></label>
+  <label>Find <input id="find" type="search" placeholder="type name" list="types" size="14"></label>
+  <datalist id="types"></datalist>
+  <button id="svgBtn">Download SVG</button>
+  <button id="printBtn">Print / PDF</button>
+  <span id="status"></span>
+</header>
+<main>
+  <div id="fig"></div>
+  <div id="drop">Drop two files here (or <a href="#" id="pick">choose</a>) to compare your own systems: one type per line, <code>type⇥count</code> or <code>type,count</code>.
+    <input id="files" type="file" multiple accept=".tsv,.csv,.txt" hidden></div>
+  <p class="note">Every type is kept. Hover a cell to list its types; click a row of the list or search a type to find it on the map. All computing happens in your browser; nothing is uploaded.</p>
+</main>
+<div id="tip"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

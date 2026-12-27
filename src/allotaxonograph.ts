@@ -2,14 +2,15 @@
 // plus list (ranked per-type contributions), rendered to standalone SVG.
 // Design follows figallotaxonometer9000.m (Matlab); see the port plan doc.
 
-import { type Mixed, type Divergence, rtd, ptd, snapAlpha } from './core.ts';
-import { turbulenceTerm, turbulencePartner } from './contours.ts';
-
-export type Instrument = 'rtd' | 'ptd';
+import { type Mixed, snapAlpha } from './core.ts';
+import { type Measure, type Result, measureById, compute, values, partnerOf } from './measures.ts';
+import { type SpreadCurve, spreadCurve } from './spread.ts';
 
 export interface Settings {
-  instrument: Instrument;
-  alpha: number;
+  measure: string;            // id from MEASURES: 'rtd', 'ptd', 'gjsd', 'hellinger', ...
+  spread?: SpreadCurve | false; // precomputed MAD curve; computed here if omitted; false hides it
+  spreadK?: number;           // top K for the spread plot (Peter: 50)
+  alpha?: number;
   system1Name: string;
   system2Name: string;
   typeName?: string;          // singular, e.g. 'name'
@@ -117,24 +118,21 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
     ...settings,
   };
   const typePlural = S.typeNamePlural ?? S.typeName + 's';
-  const alpha = snapAlpha(S.alpha);
+  const alpha = settings.alpha === undefined ? 1 : snapAlpha(S.alpha);
   const N = m.types.length;
 
-  // values on each axis
-  let axis: AxisMap, x1: Float64Array, x2: Float64Array, div: Divergence;
-  if (S.instrument === 'rtd') {
-    x1 = m.ranks[0].map(r => 1 / r); x2 = m.ranks[1].map(r => 1 / r);
-    axis = rankAxis(Math.max(...m.ranks[0], ...m.ranks[1]));
-    div = rtd(m, alpha);
-  } else {
-    const sum = (p: Float64Array) => p.reduce((a, b) => a + b, 0);
-    const s1 = sum(m.probs[0]), s2 = sum(m.probs[1]);
-    x1 = m.probs[0].map(p => p / s1); x2 = m.probs[1].map(p => p / s2);
+  const meas = measureById(S.measure);
+  const [x1, x2] = values(m, meas.basis);
+  let axis: AxisMap;
+  if (meas.basis === 'rank') axis = rankAxis(Math.max(...m.ranks[0], ...m.ranks[1]));
+  else {
     let pMax = 0, pMin = Infinity;
     for (let i = 0; i < N; i++) for (const p of [x1[i], x2[i]]) { if (p > pMax) pMax = p; if (p > 0 && p < pMin) pMin = p; }
     axis = probabilityAxis(pMax, pMin, S.min2zero);
-    div = ptd(m, alpha);
   }
+  const div: Result = compute(meas, m, alpha);
+  const totals: [number, number] = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
+  const spread = S.spread === false || !meas.tunable ? null : S.spread ?? spreadCurve(meas, x1, x2, totals, S.spreadK ?? 50);
   const d1 = x1.map(v => axis.depth(v)), d2 = x2.map(v => axis.depth(v));
 
   // ------------------------------------------------ geometry
@@ -169,23 +167,23 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   }
 
   // ------------------------------------------------ contours
-  out.push(...contourPaths(axis, alpha, S.nContours, S.contourCenterGap, X, Y));
+  out.push(...contourPaths(meas, axis, alpha, S.nContours, S.contourCenterGap, X, Y));
 
   // center line
   out.push(`<line x1="${X(0, 0)}" y1="${Y(0, 0)}" x2="${X(D, D)}" y2="${Y(D, D)}" stroke="#333" stroke-width="0.6"/>`);
 
   // ------------------------------------------------ histogram cells (squares in log space, drawn as diamonds)
   const L = S.cellLength;
-  const cells = new Map<string, { i: number; j: number; n: number }>();
+  const cells = new Map<string, { i: number; j: number; n: number; members: number[] }>();
   for (let k = 0; k < N; k++) {
     const i = Math.floor(d1[k] / L), j = Math.floor(d2[k] / L), key = i + ',' + j;
-    const c = cells.get(key); if (c) c.n++; else cells.set(key, { i, j, n: 1 });
+    const c = cells.get(key); if (c) { c.n++; c.members.push(k); } else cells.set(key, { i, j, n: 1, members: [k] });
   }
   let maxCount = 1; for (const c of cells.values()) maxCount = Math.max(maxCount, c.n);
   const maxLog = Math.max(5, Math.ceil(Math.log10(maxCount)));
   for (const c of [...cells.values()].sort((a, b) => a.n - b.n)) {
     const a = c.i * L, b = c.j * L;
-    out.push(`<polygon points="${P(a, b)} ${P(a + L, b)} ${P(a + L, b + L)} ${P(a, b + L)}" fill="${cellColor(c.n, maxLog)}" stroke="${shade(cellColor(c.n, maxLog), 0.7)}" stroke-width="0.6"/>`);
+    out.push(`<polygon class="cell" data-members="${c.members.join(' ')}" points="${P(a, b)} ${P(a + L, b)} ${P(a + L, b + L)} ${P(a, b + L)}" fill="${cellColor(c.n, maxLog)}" stroke="${shade(cellColor(c.n, maxLog), 0.7)}" stroke-width="0.6"/>`);
   }
 
   // outline
@@ -210,7 +208,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
     for (const [k, side] of [[e.left, -1], [e.right, 1]] as const) {
       if (k < 0) continue;
       const grey = Math.round(255 * (1 - el[k] / maxEl) * 0.65);
-      out.push(`<text x="${(X(d1[k], d2[k]) + side * 7).toFixed(1)}" y="${(yc + 5).toFixed(1)}" font-size="15" text-anchor="${side < 0 ? 'end' : 'start'}" fill="rgb(${grey},${grey},${grey})">${esc(trunc(m.types[k]))}</text>`);
+      out.push(`<text class="label" data-k="${k}" x="${(X(d1[k], d2[k]) + side * 7).toFixed(1)}" y="${(yc + 5).toFixed(1)}" font-size="15" text-anchor="${side < 0 ? 'end' : 'start'}" fill="rgb(${grey},${grey},${grey})">${esc(trunc(m.types[k]))}</text>`);
     }
   }
 
@@ -232,7 +230,10 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   out.push(`<text x="${cx + 14}" y="${top0 - 14}" font-size="19" text-anchor="start">Ω<tspan dy="5" font-size="13">2</tspan><tspan dy="-5">: ${esc(S.system2Name)}</tspan></text>`);
 
   // instrument, alpha dial, divergence
-  out.push(...instrumentBlock(S.instrument, alpha, div.D, 18, top0 + 30));
+  out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30));
+
+  // spread plot (top right of the diamond, where the Matlab had its contour inset)
+  if (spread) out.push(...spreadPlot(spread, alpha, cx + 215, top0 + 40, 220, 120));
 
   // counts legend
   out.push(...countLegend(22, H - 330, maxLog));
@@ -249,9 +250,10 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
 
 // ---------------------------------------------------------------- contours
 
-function contourPaths(axis: AxisMap, alpha: number, n: number, gap: number,
+function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, gap: number,
   X: (a: number, b: number) => number, Y: (a: number, b: number) => number): string[] {
-  const a = alpha === 0 && axis.kind === 'probability' ? 1e-5 : alpha; // Matlab: PTD alpha = 0 drawn as 1e-5
+  const turb = meas.id === 'rtd' || meas.id === 'ptd';
+  const a = turb && alpha === 0 && axis.kind === 'probability' ? 1e-5 : alpha; // Matlab: PTD alpha = 0 drawn as 1e-5
   const D = axis.maxD, out: string[] = [];
   const xBottom = axis.value(D); // other system's value along the bottom axis (rank max, or p = 0)
   const style = 'fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="0.6"';
@@ -260,7 +262,7 @@ function contourPaths(axis: AxisMap, alpha: number, n: number, gap: number,
   for (let k = 1; k <= n; k++) {
     // level fixed where the contour meets the bottom axis: evenly spaced along its nonzero part
     const dk = (k / (n + 1)) * axis.nonzeroMaxD;
-    const T = turbulenceTerm(axis.value(dk), xBottom, a);
+    const T = meas.term(axis.value(dk), xBottom, a);
     for (const side of [0, 1]) {
       // side 0: left, free = system 1 (larger); side 1: right, free = system 2 (larger)
       const pt = (dFree: number, dPartner: number) => (side === 0 ? [dFree, dPartner] : [dPartner, dFree]);
@@ -276,7 +278,7 @@ function contourPaths(axis: AxisMap, alpha: number, n: number, gap: number,
         (band === 'solid' ? solid : dots).at(-1)!.push(`${X(u, v).toFixed(2)},${Y(u, v).toFixed(2)}`);
         lastBand = band;
       };
-      if (a === Infinity) {
+      if (turb && a === Infinity) {
         // max(x1, x2) = T: free value fixed at T, partner anywhere below it
         const dF = axis.depth(T);
         for (let t = 0; t <= 200; t++) { const dp = dF + (D - dF) * t / 200; push('solid', pt(dF, dp)); }
@@ -285,7 +287,7 @@ function contourPaths(axis: AxisMap, alpha: number, n: number, gap: number,
         for (let t = 0; t <= steps; t++) {
           const dF = (t / steps) * axis.nonzeroMaxD;
           const xF = axis.value(dF);
-          const xP = turbulencePartner(xF, T, a, true);
+          const xP = partnerOf(meas, xF, T, a, true);
           if (!(xP >= 0)) continue;
           const dP = axis.depth(xP);
           if (dP > D) continue;
@@ -294,7 +296,7 @@ function contourPaths(axis: AxisMap, alpha: number, n: number, gap: number,
         }
         if (axis.kind === 'probability' && a > 0) {
           // where the partner reaches p = 0 the contour runs straight across the zero zone to the axis
-          const xF0 = Math.pow(Math.pow((a / (a + 1)) * T, a + 1), 1 / a);
+          const xF0 = zeroCrossing(meas, T, a);
           const dF0 = axis.depth(xF0);
           if (dF0 <= axis.nonzeroMaxD) {
             push('dots', pt(dF0, axis.zeroD!));
@@ -313,37 +315,94 @@ function contourPaths(axis: AxisMap, alpha: number, n: number, gap: number,
 
 // ---------------------------------------------------------------- side pieces
 
-function instrumentBlock(inst: Instrument, alpha: number, Dval: number, x: number, y: number): string[] {
+/** Where a contour of level T reaches the zero line: the x with term(x, 0) = T. */
+function zeroCrossing(meas: Measure, T: number, a: number): number {
+  if (meas.id === 'ptd') return Math.pow(Math.pow((a / (a + 1)) * T, a + 1), 1 / a);
+  let lo = 0, hi = 1;
+  if (meas.term(hi, 0, a) < T) return Infinity;
+  for (let i = 0; i < 80; i++) { const mid = 0.5 * (lo + hi); if (meas.term(mid, 0, a) < T) lo = mid; else hi = mid; }
+  return hi;
+}
+
+/** Render the formula markup: v1, v2 -> italic v with subscripts; ^{..} -> superscript. */
+function formulaSvg(src: string, v: string): string {
+  const sub = (t: string) => `<tspan font-size="11" dy="4">${t}</tspan><tspan dy="-4">\u200b</tspan>`;
+  const sup = (t: string) => `<tspan font-size="11" dy="-7">${esc(t)}</tspan><tspan dy="7">\u200b</tspan>`;
+  let out = '', i = 0;
+  while (i < src.length) {
+    if (src.startsWith('v1', i) || src.startsWith('v2', i)) { out += `<tspan font-style="italic">${v}</tspan>${sub('τ,' + src[i + 1])}`; i += 2; }
+    else if (src.startsWith('^{', i)) { let j = i + 2, depth = 1; while (j < src.length && depth) { if (src[j] === '{') depth++; if (src[j] === '}') depth--; j++; } out += sup(src.slice(i + 2, j - 1)); i = j; }
+    else { out += esc(src[i]); i++; }
+  }
+  return out;
+}
+
+function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, y: number): string[] {
   const o: string[] = [];
-  const name = inst === 'rtd' ? 'Rank-Turbulence Divergence' : 'Probability-Turbulence Divergence';
-  o.push(`<text x="${x}" y="${y}" font-size="16" fill="${COLORS.grey}">Instrument: <tspan font-weight="bold">${name}</tspan></text>`);
-  // alpha dial: 0 1/4 1/2 3/4 1 3/2 2 3 5 inf, evenly spaced
-  const marks = [0, 1 / 4, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 5, Infinity];
-  const labs = ['0', '1/4', '1/2', '3/4', '1', '3/2', '2', '3', '5', '∞'];
-  const x0 = x, x1 = x + 282, yy = y + 52, step = (x1 - x0) / (marks.length - 1);
-  o.push(`<line x1="${x0}" y1="${yy}" x2="${x1}" y2="${yy}" stroke="#333" stroke-width="0.8"/>`);
-  marks.forEach((v, i) => {
-    o.push(`<line x1="${x0 + i * step}" y1="${yy - 4}" x2="${x0 + i * step}" y2="${yy + 4}" stroke="#333" stroke-width="0.8"/>`);
-    o.push(`<text x="${x0 + i * step}" y="${yy + 20}" font-size="12" text-anchor="middle">${labs[i]}</text>`);
-  });
-  // position of alpha on the dial: piecewise-linear between marks
-  let pos = marks.length - 1;
-  if (alpha !== Infinity) for (let i = 0; i < marks.length - 2; i++) if (alpha <= marks[i + 1]) { pos = i + (alpha - marks[i]) / (marks[i + 1] - marks[i]); break; }
-  if (alpha !== Infinity && alpha > 5) pos = 8 + Math.min(0.8, Math.log10(alpha / 5));
-  const ax = x0 + pos * step;
-  o.push(`<path d="M ${ax - 6} ${yy - 14} L ${ax + 6} ${yy - 14} L ${ax} ${yy - 5} Z" fill="#000"/>`);
-  o.push(`<text x="${ax}" y="${yy - 19}" font-size="15" text-anchor="middle"><tspan font-style="italic">α</tspan>=${alphaLabel(alpha)}</text>`);
-  const sym = inst === 'rtd' ? 'R' : 'P', v = inst === 'rtd' ? 'r' : 'p';
+  o.push(`<text x="${x}" y="${y}" font-size="16" fill="${COLORS.grey}">Instrument: <tspan font-weight="bold">${esc(meas.name)}</tspan></text>`);
   const a = alphaLabel(alpha);
-  o.push(`<text x="${x}" y="${y + 120}" font-size="17" fill="${COLORS.grey}"><tspan font-style="italic">D</tspan><tspan font-size="11" dy="-8">${sym}</tspan><tspan font-size="11" dy="13" dx="-7">${a}</tspan><tspan dy="-5">(Ω</tspan><tspan font-size="11" dy="4">1</tspan><tspan dy="-4"> ‖ Ω</tspan><tspan font-size="11" dy="4">2</tspan><tspan dy="-4">) = ${Dval.toFixed(3)}</tspan></text>`);
-  const sup = (t: string) => `<tspan font-size="11" dy="-7">${t}</tspan><tspan dy="7"></tspan>`;
-  const sub = (t: string) => `<tspan font-size="11" dy="4">${t}</tspan><tspan dy="-4"></tspan>`;
-  const it = (t: string) => `<tspan font-style="italic">${t}</tspan>`;
-  const body = alpha === Infinity ? `max(${it(v)}${sub('τ,1')}, ${it(v)}${sub('τ,2')})`
-    : alpha === 0 ? `|ln(${it(v)}${sub('τ,1')} / ${it(v)}${sub('τ,2')})|`
-    : `|${it(v)}${sub('τ,1')}${sup(a)} − ${it(v)}${sub('τ,2')}${sup(a)}|${sup('1/(' + a + '+1)')}`;
-  o.push(`<text x="${x}" y="${y + 150}" font-size="16" fill="${COLORS.grey}">∝ Σ${sub('τ')} ${body}</text>`);
+  if (meas.tunable) {
+    // alpha dial: 0 1/4 1/2 3/4 1 3/2 2 3 5 inf, evenly spaced (as in the Matlab figures)
+    const marks = [0, 1 / 4, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 5, Infinity].filter(v => v <= (meas.alphaRange?.[1] ?? Infinity));
+    const labs = marks.map(alphaLabel);
+    const x0 = x, x1 = x + 31 * (marks.length - 1), yy = y + 52, step = (x1 - x0) / (marks.length - 1);
+    o.push(`<line x1="${x0}" y1="${yy}" x2="${x1}" y2="${yy}" stroke="#333" stroke-width="0.8"/>`);
+    marks.forEach((_, i) => {
+      o.push(`<line x1="${x0 + i * step}" y1="${yy - 4}" x2="${x0 + i * step}" y2="${yy + 4}" stroke="#333" stroke-width="0.8"/>`);
+      o.push(`<text x="${x0 + i * step}" y="${yy + 20}" font-size="12" text-anchor="middle">${labs[i]}</text>`);
+    });
+    let pos = marks.length - 1;
+    if (alpha !== Infinity) {
+      for (let i = 0; i < marks.length - 1; i++) if (alpha <= marks[i + 1]) { pos = i + (alpha - marks[i]) / ((marks[i + 1] === Infinity ? 10 : marks[i + 1]) - marks[i]); break; }
+    }
+    const ax = x0 + pos * step;
+    o.push(`<path d="M ${ax - 6} ${yy - 14} L ${ax + 6} ${yy - 14} L ${ax} ${yy - 5} Z" fill="#000"/>`);
+    o.push(`<text x="${ax}" y="${yy - 19}" font-size="15" text-anchor="middle"><tspan font-style="italic">α</tspan>=${a}</text>`);
+  }
+  const v = meas.basis === 'rank' ? 'r' : 'p';
+  const sym = meas.tunable ? `<tspan font-size="11" dy="-8">${esc(meas.symbol)}</tspan><tspan font-size="11" dy="13" dx="-7">${a}</tspan><tspan dy="-5">\u200b</tspan>`
+    : `<tspan font-size="11" dy="-8">${esc(meas.symbol)}</tspan><tspan dy="8">\u200b</tspan>`;
+  o.push(`<text x="${x}" y="${y + 120}" font-size="17" fill="${COLORS.grey}"><tspan font-style="italic">D</tspan>${sym}(Ω<tspan font-size="11" dy="4">1</tspan><tspan dy="-4"> ‖ Ω</tspan><tspan font-size="11" dy="4">2</tspan><tspan dy="-4">) = ${Dval.toFixed(3)}</tspan></text>`);
+  o.push(`<text x="${x}" y="${y + 150}" font-size="16" fill="${COLORS.grey}">∝ Σ<tspan font-size="10" dy="4">τ</tspan><tspan dy="-4"> </tspan>${formulaSvg(meas.formula(a), meas.basis === 'rank' ? 'r⁻¹' : 'p')}</text>`);
   return o;
+}
+
+/** MAD of the top-K types' positions along their contour, against alpha, with the current alpha marked. */
+function spreadPlot(sp: SpreadCurve, alpha: number, x: number, y: number, w: number, h: number): string[] {
+  const o: string[] = [];
+  const aLast = sp.alphas[sp.alphas.length - 1], aMax = aLast <= 1 ? 1 : aLast;
+  const vals = [...sp.mad, sp.madInfinity ?? NaN].filter(Number.isFinite);
+  const yMax = Math.max(0.05, Math.ceil(Math.max(...vals) * 20) / 20);
+  const wMain = w - 34;                          // room for the separate alpha = infinity point
+  const px = (a: number) => (a === Infinity ? x + w - 8 : x + (a / aMax) * wMain);
+  const py = (v: number) => y + h - (v / yMax) * h;
+  o.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="white" fill-opacity="0.85" stroke="#999" stroke-width="0.6"/>`);
+  for (const t of aMax <= 1 ? [0, 0.25, 0.5, 0.75, 1] : [0, 1, 2, 3]) if (t <= aMax) {
+    o.push(`<line x1="${px(t)}" y1="${y + h}" x2="${px(t)}" y2="${y + h + 4}" stroke="#333" stroke-width="0.7"/>`);
+    o.push(`<text x="${px(t)}" y="${y + h + 16}" font-size="11" text-anchor="middle">${alphaLabel(t)}</text>`);
+  }
+  if (sp.madInfinity !== null) o.push(`<line x1="${x + wMain + 8}" y1="${y}" x2="${x + wMain + 8}" y2="${y + h}" stroke="#bbb" stroke-width="0.6" stroke-dasharray="2 2"/>`);
+  if (sp.madInfinity !== null) o.push(`<text x="${px(Infinity)}" y="${y + h + 16}" font-size="11" text-anchor="middle">∞</text>`);
+  for (const t of [0, yMax / 2, yMax]) {
+    o.push(`<text x="${x - 4}" y="${py(t) + 4}" font-size="10" text-anchor="end">${+t.toFixed(3)}</text>`);
+  }
+  const pts = sp.alphas.map((a, i) => [a, sp.mad[i]]).filter(([, v]) => Number.isFinite(v));
+  o.push(`<polyline points="${pts.map(([a, v]) => `${px(a).toFixed(1)},${py(v).toFixed(1)}`).join(' ')}" fill="none" stroke="#2b67c6" stroke-width="1.4"/>`);
+  if (sp.madInfinity !== null && Number.isFinite(sp.madInfinity)) o.push(`<circle cx="${px(Infinity)}" cy="${py(sp.madInfinity)}" r="2.6" fill="#2b67c6"/>`);
+  // current alpha
+  const cur = alpha === Infinity ? sp.madInfinity : interp(sp.alphas, sp.mad, alpha);
+  if (alpha === Infinity || alpha <= aMax) {
+    o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="#000" stroke-width="0.8" stroke-opacity="0.6"/>`);
+    if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="4" fill="#000"/>`);
+  }
+  o.push(`<text x="${x + w / 2}" y="${y - 7}" font-size="12" text-anchor="middle" fill="${COLORS.midGrey}">Spread of top ${sp.K} along contours (MAD)</text>`);
+  o.push(`<text x="${x + wMain / 2}" y="${y + h + 30}" font-size="12" text-anchor="middle" font-style="italic">α</text>`);
+  return o;
+}
+function interp(xs: number[], ys: number[], x: number): number {
+  if (x <= xs[0]) return ys[0];
+  for (let i = 1; i < xs.length; i++) if (x <= xs[i]) { const t = (x - xs[i - 1]) / (xs[i] - xs[i - 1]); return ys[i - 1] + t * (ys[i] - ys[i - 1]); }
+  return ys[ys.length - 1];
 }
 
 function countLegend(x: number, y: number, maxLog: number): string[] {
@@ -385,7 +444,7 @@ function balances(m: Mixed, x: number, y: number, typePlural: string): string[] 
   return o;
 }
 
-function contributionList(m: Mixed, div: Divergence, x1: ArrayLike<number>, x2: ArrayLike<number>, topN: number,
+function contributionList(m: Mixed, div: Result, x1: ArrayLike<number>, x2: ArrayLike<number>, topN: number,
   axisX: number, y0: number, trunc: (s: string) => string): string[] {
   const o: string[] = [];
   const rows = Array.from(div.order.slice(0, topN));
@@ -395,16 +454,17 @@ function contributionList(m: Mixed, div: Divergence, x1: ArrayLike<number>, x2: 
   const maxPct = pct(maxV);
   const e = Math.floor(Math.log10(maxPct));
   const unit = Math.pow(10, e);
-  const halfW = 250, scale = halfW / (Math.ceil(maxPct / unit * 1.05 * 2) / 2 * unit);
+  const R = maxPct / unit;                                  // in [1, 10)
+  const step = R > 5 ? 2 : R > 2 ? 1 : 0.5;
+  const ext = Math.ceil((R * 1.02) / step) * step;
+  const halfW = 250, scale = halfW / (ext * unit);
   const rowH = 19.5, yTop = y0 + 70;
-  o.push(`<text x="${axisX}" y="${y0 + 10}" font-size="19" text-anchor="middle">Divergence contribution <tspan font-style="italic">δD</tspan> (×10<tspan dy="-7" font-size="12">${e === 0 ? '0' : '−' + Math.abs(e)}</tspan><tspan dy="7">%)</tspan></text>`.replace('−-', '−'));
+  o.push(`<text x="${axisX}" y="${y0 + 10}" font-size="19" text-anchor="middle">Divergence contribution <tspan font-style="italic">δD</tspan>${e === 0 ? ' (%)' : ` (×10<tspan dy="-7" font-size="12">${e < 0 ? '−' : ''}${Math.abs(e)}</tspan><tspan dy="7">%)</tspan>`}</text>`);
   o.push(`<line x1="${axisX - halfW}" y1="${y0 + 46}" x2="${axisX + halfW}" y2="${y0 + 46}" stroke="#000" stroke-width="0.8"/>`);
-  const maxTick = Math.floor(halfW / scale / unit);
-  const tickStep = maxTick > 6 ? 2 : 1;
-  for (let t = -maxTick; t <= maxTick; t += tickStep) {
+  for (let t = -ext; t <= ext + 1e-9; t += step) {
     const xx = axisX + t * unit * scale;
     o.push(`<line x1="${xx}" y1="${y0 + 46}" x2="${xx}" y2="${y0 + 51}" stroke="#000" stroke-width="0.8"/>`);
-    o.push(`<text x="${xx}" y="${y0 + 40}" font-size="13" text-anchor="middle">${Math.abs(t)}</text>`);
+    o.push(`<text x="${xx}" y="${y0 + 40}" font-size="13" text-anchor="middle">${+Math.abs(t).toFixed(1)}</text>`);
   }
   const r = (v: number) => (Number.isInteger(v) ? v.toLocaleString('en-US') : v.toLocaleString('en-US', { maximumFractionDigits: 1 }));
   rows.forEach((k, i) => {
@@ -414,6 +474,8 @@ function contributionList(m: Mixed, div: Divergence, x1: ArrayLike<number>, x2: 
     const excl = (m.presence[0][k] && !m.presence[1][k]) ? '◂' : (m.presence[1][k] && !m.presence[0][k]) ? '▸' : '';
     const name = esc(trunc(m.types[k]));
     const pair = `${r(m.ranks[0][k])}⇌${r(m.ranks[1][k])}`;
+    o.push(`<g class="row" data-k="${k}">`);
+    o.push(`<rect x="${axisX - 250}" y="${y - 15}" width="500" height="${rowH}" fill="transparent"/>`);
     o.push(`<rect x="${left ? axisX - w : axisX}" y="${y - 14}" width="${w}" height="17" fill="${left ? COLORS.sys1 : COLORS.sys2}"/>`);
     if (left) {
       o.push(`<text x="${axisX - 3}" y="${y}" font-size="15" text-anchor="end">${excl}${name}</text>`);
@@ -422,6 +484,7 @@ function contributionList(m: Mixed, div: Divergence, x1: ArrayLike<number>, x2: 
       o.push(`<text x="${axisX + 3}" y="${y}" font-size="15">${name}${excl}</text>`);
       o.push(`<text x="${axisX - 3}" y="${y}" font-size="15" text-anchor="end" fill="${COLORS.grey}">${pair}</text>`);
     }
+    o.push('</g>');
   });
   return o;
 }

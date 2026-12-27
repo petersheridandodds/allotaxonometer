@@ -1,0 +1,930 @@
+#!/usr/bin/env node
+
+// bin/allotax.ts
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+
+// src/core.ts
+function tiedRankDesc(x) {
+  const n = x.length, idx = Array.from({ length: n }, (_, i) => i);
+  idx.sort((a, b) => x[b] - x[a]);
+  const r = new Float64Array(n);
+  for (let i = 0; i < n; ) {
+    let j = i;
+    while (j + 1 < n && x[idx[j + 1]] === x[idx[i]]) j++;
+    const avg = (i + j) / 2 + 1;
+    for (let k = i; k <= j; k++) r[idx[k]] = avg;
+    i = j + 1;
+  }
+  return r;
+}
+function combine(s1, s2) {
+  const index = /* @__PURE__ */ new Map(), types = [];
+  for (const t of [...s1.types, ...s2.types]) if (!index.has(t)) {
+    index.set(t, types.length);
+    types.push(t);
+  }
+  const N = types.length;
+  const build = (s) => {
+    const c = new Float64Array(N), p = new Float64Array(N), pres = new Uint8Array(N);
+    const tot = s.counts.reduce((a2, b2) => a2 + b2, 0);
+    s.types.forEach((t, i) => {
+      const k = index.get(t);
+      c[k] = s.counts[i];
+      pres[k] = 1;
+      p[k] = s.probs ? s.probs[i] : s.counts[i] / tot;
+    });
+    return { c, p, pres, r: tiedRankDesc(c) };
+  };
+  const a = build(s1), b = build(s2);
+  return { types, counts: [a.c, b.c], ranks: [a.r, b.r], probs: [a.p, b.p], presence: [a.pres, b.pres] };
+}
+var snapAlpha = (alpha) => Number.isFinite(alpha) ? Math.round(alpha * 12) / 12 : alpha;
+var pow = Math.pow;
+var abs = Math.abs;
+var log = Math.log;
+function orderDesc(w) {
+  const o = Uint32Array.from({ length: w.length }, (_, i) => i);
+  return o.sort((a, b) => w[b] - w[a]);
+}
+var finish = (el, norm, weights = el) => {
+  let D = 0;
+  for (let i = 0; i < el.length; i++) {
+    el[i] /= norm;
+    D += el[i];
+  }
+  return { D, elements: el, normalization: norm, order: orderDesc(weights) };
+};
+function rtd(m, alpha) {
+  if (alpha < 0) throw new Error("alpha must be >= 0");
+  const [r1, r2] = m.ranks, N = m.types.length, el = new Float64Array(N);
+  const f = (x1, x2) => alpha === Infinity ? x1 === x2 ? 0 : Math.max(x1, x2) : alpha === 0 ? log(Math.max(1 / x1, 1 / x2) / Math.min(1 / x1, 1 / x2)) : (alpha + 1) / alpha * pow(abs(pow(x1, alpha) - pow(x2, alpha)), 1 / (alpha + 1));
+  for (let i = 0; i < N; i++) el[i] = f(1 / r1[i], 1 / r2[i]);
+  let N1 = 0, N2 = 0;
+  for (let i = 0; i < N; i++) {
+    N1 += m.presence[0][i];
+    N2 += m.presence[1][i];
+  }
+  const x1d = 1 / (N2 + N1 / 2), x2d = 1 / (N1 + N2 / 2);
+  let norm = 0;
+  for (let i = 0; i < N; i++) {
+    const x1 = 1 / r1[i], x2 = 1 / r2[i];
+    if (m.presence[0][i]) norm += alpha === Infinity ? x1 : alpha === 0 ? abs(log(x1 / x2d)) : (alpha + 1) / alpha * pow(abs(pow(x1, alpha) - pow(x2d, alpha)), 1 / (alpha + 1));
+    if (m.presence[1][i]) norm += alpha === Infinity ? x2 : alpha === 0 ? abs(log(x2 / x1d)) : (alpha + 1) / alpha * pow(abs(pow(x1d, alpha) - pow(x2, alpha)), 1 / (alpha + 1));
+  }
+  return finish(el, norm);
+}
+function ptd(m, alpha) {
+  if (alpha < 0) throw new Error("alpha must be >= 0");
+  const norm1 = (p) => {
+    const s = p.reduce((a, b) => a + b, 0);
+    return abs(s - 1) < 1e-10 ? p : p.map((v) => v / s);
+  };
+  const p1 = norm1(m.probs[0]), p2 = norm1(m.probs[1]), N = m.types.length, el = new Float64Array(N);
+  let weights = el, norm;
+  let N1 = 0, N2 = 0;
+  for (let i = 0; i < N; i++) {
+    if (p1[i] > 0) N1++;
+    if (p2[i] > 0) N2++;
+  }
+  if (alpha === Infinity) {
+    for (let i = 0; i < N; i++) el[i] = p1[i] === p2[i] ? 0 : Math.max(p1[i], p2[i]);
+    norm = 2;
+  } else if (alpha === 0) {
+    weights = new Float64Array(N);
+    let maxw = 0;
+    for (let i = 0; i < N; i++) {
+      el[i] = (p1[i] === 0 ? 1 : 0) + (p2[i] === 0 ? 1 : 0);
+      if (p1[i] > 0 && p2[i] > 0) {
+        weights[i] = abs(log(p1[i] / p2[i]));
+        maxw = Math.max(maxw, weights[i]);
+      }
+    }
+    for (let i = 0; i < N; i++) if (p1[i] === 0 || p2[i] === 0) weights[i] = maxw + p1[i] + p2[i];
+    norm = N1 + N2;
+  } else {
+    const c = (alpha + 1) / alpha, e = alpha / (alpha + 1);
+    norm = 0;
+    for (let i = 0; i < N; i++) {
+      el[i] = c * pow(abs(pow(p1[i], alpha) - pow(p2[i], alpha)), 1 / (alpha + 1));
+      norm += c * (pow(p1[i], e) + pow(p2[i], e));
+    }
+  }
+  return finish(el, norm, weights);
+}
+
+// src/io.ts
+function parseSystem(text) {
+  const types = [], counts = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const parts = line.includes("	") ? line.split("	") : line.split(",");
+    let j = parts.length - 1;
+    while (j > 0 && !Number.isFinite(parseFloat(parts[j]))) j--;
+    if (j === 0) continue;
+    const c = parseFloat(parts[j]);
+    if (!(c > 0)) continue;
+    const babyStyle = parts.length >= 3 && j === parts.length - 1 && /^[MF]$/.test(parts[1]);
+    types.push(babyStyle ? parts[0] : parts.slice(0, j).join(","));
+    counts.push(c);
+  }
+  return { types, counts };
+}
+
+// src/contours.ts
+function turbulenceTerm(x1, x2, alpha) {
+  if (x1 === x2) return 0;
+  if (alpha === Infinity) return Math.max(x1, x2);
+  if (alpha === 0) return Math.abs(Math.log(x1 / x2));
+  return (alpha + 1) / alpha * Math.pow(Math.abs(Math.pow(x1, alpha) - Math.pow(x2, alpha)), 1 / (alpha + 1));
+}
+function turbulencePartner(x, T, alpha, larger) {
+  if (alpha === Infinity) {
+    return NaN;
+  }
+  if (alpha === 0) return larger ? x * Math.exp(-T) : x * Math.exp(T);
+  const c = Math.pow(alpha / (alpha + 1) * T, alpha + 1);
+  const v = larger ? Math.pow(x, alpha) - c : Math.pow(x, alpha) + c;
+  if (v < 0) return NaN;
+  return Math.pow(v, 1 / alpha);
+}
+
+// src/measures.ts
+var orderDesc2 = (w) => Uint32Array.from({ length: w.length }, (_, i) => i).sort((a, b) => w[b] - w[a]);
+var xlogy = (x, y) => x === 0 ? 0 : x * Math.log(y);
+function computeGeneric(meas, m, alpha) {
+  const [x1, x2] = values(m, meas.basis);
+  const N = x1.length, el = new Float64Array(N);
+  let norm = 0;
+  for (let i = 0; i < N; i++) {
+    el[i] = meas.term(x1[i], x2[i], alpha);
+    if (x1[i] > 0) norm += meas.term(x1[i], 0, alpha);
+    if (x2[i] > 0) norm += meas.term(0, x2[i], alpha);
+  }
+  let D = 0;
+  for (let i = 0; i < N; i++) {
+    el[i] /= norm;
+    D += el[i];
+  }
+  return { D, elements: el, normalization: norm, order: orderDesc2(el) };
+}
+function compute(meas, m, alpha) {
+  return meas.compute ? meas.compute(m, alpha) : computeGeneric(meas, m, alpha);
+}
+function values(m, basis) {
+  if (basis === "rank") return [m.ranks[0].map((r) => 1 / r), m.ranks[1].map((r) => 1 / r)];
+  const norm = (p) => {
+    const s = p.reduce((a, b) => a + b, 0);
+    return p.map((v) => v / s);
+  };
+  return [norm(m.probs[0]), norm(m.probs[1])];
+}
+var TURB_FORMULA = (a) => a === "\u221E" ? "max(v1, v2)" : a === "0" ? "|ln(v1 / v2)|" : `|v1^{${a}} \u2212 v2^{${a}}|^{1/(${a}+1)}`;
+var MEASURES = [
+  {
+    id: "rtd",
+    name: "Rank-Turbulence Divergence",
+    symbol: "R",
+    basis: "rank",
+    tunable: true,
+    alphaRange: [0, Infinity],
+    term: turbulenceTerm,
+    partner: turbulencePartner,
+    compute: rtd,
+    formula: TURB_FORMULA
+  },
+  {
+    id: "ptd",
+    name: "Probability-Turbulence Divergence",
+    symbol: "P",
+    basis: "probability",
+    tunable: true,
+    alphaRange: [0, Infinity],
+    term: turbulenceTerm,
+    partner: turbulencePartner,
+    compute: ptd,
+    formula: TURB_FORMULA
+  },
+  {
+    id: "gjsd",
+    name: "Generalized Jensen-Shannon Divergence",
+    symbol: "JS",
+    basis: "probability",
+    tunable: true,
+    alphaRange: [0, 1],
+    note: "Cichocki and Amari (2010) symmetric alpha divergence, type 2; alpha = 0 is the Jensen-Shannon divergence. Normalized so disjoint systems give 1.",
+    term(p, q, a) {
+      const m = 0.5 * (p + q);
+      if (m === 0) return 0;
+      let v;
+      if (a === 0) v = 0.5 * xlogy(p, p / m) + 0.5 * xlogy(q, q / m);
+      else if (a === 1) v = m * Math.log(m) - 0.5 * m * (Math.log(p) + Math.log(q));
+      else v = 1 / (2 * a * (a - 1)) * ((Math.pow(p, 1 - a) + Math.pow(q, 1 - a)) * Math.pow(m, a) - 2 * m);
+      return v > 0 && Number.isFinite(v) ? v : v === Infinity ? v : 0;
+    },
+    formula: (a) => a === "0" ? "v1 ln(2v1/(v1+v2)) + v2 ln(2v2/(v1+v2))" : `generalized JSD, \u03B1 = ${a}`
+  },
+  {
+    id: "hellinger",
+    name: "Hellinger distance (squared)",
+    symbol: "H",
+    basis: "probability",
+    tunable: false,
+    term: (p, q) => (Math.sqrt(p) - Math.sqrt(q)) ** 2,
+    partner: (x, T, _a, larger) => {
+      const r = larger ? Math.sqrt(x) - Math.sqrt(T) : Math.sqrt(x) + Math.sqrt(T);
+      return r < 0 ? NaN : r * r;
+    },
+    formula: () => "(\u221Av1 \u2212 \u221Av2)^{2}"
+  },
+  {
+    id: "l1",
+    name: "L1 distance (total variation)",
+    symbol: "L1",
+    basis: "probability",
+    tunable: false,
+    term: (p, q) => Math.abs(p - q),
+    partner: (x, T, _a, larger) => {
+      const r = larger ? x - T : x + T;
+      return r < 0 ? NaN : r;
+    },
+    formula: () => "|v1 \u2212 v2|"
+  },
+  {
+    id: "l2",
+    name: "Squared Euclidean distance",
+    symbol: "L2",
+    basis: "probability",
+    tunable: false,
+    term: (p, q) => (p - q) ** 2,
+    partner: (x, T, _a, larger) => {
+      const r = larger ? x - Math.sqrt(T) : x + Math.sqrt(T);
+      return r < 0 ? NaN : r;
+    },
+    formula: () => "(v1 \u2212 v2)^{2}"
+  },
+  {
+    id: "chi2",
+    name: "Triangular \u03C7\xB2 (Vicis symmetric)",
+    symbol: "\u03C7\xB2",
+    basis: "probability",
+    tunable: false,
+    term: (p, q) => p + q === 0 ? 0 : (p - q) ** 2 / (p + q),
+    formula: () => "(v1 \u2212 v2)^{2} / (v1 + v2)"
+  },
+  {
+    id: "canberra",
+    name: "Canberra distance",
+    symbol: "C",
+    basis: "probability",
+    tunable: false,
+    term: (p, q) => p + q === 0 ? 0 : Math.abs(p - q) / (p + q),
+    partner: (x, T, _a, larger) => T >= 1 ? larger ? 0 : NaN : larger ? x * (1 - T) / (1 + T) : x * (1 + T) / (1 - T),
+    formula: () => "|v1 \u2212 v2| / (v1 + v2)",
+    note: "Every exclusive type contributes the maximum, 1."
+  }
+];
+var measureById = (id) => {
+  const m = MEASURES.find((x) => x.id === id);
+  if (!m) throw new Error(`unknown measure '${id}'; choose from ${MEASURES.map((x) => x.id).join(", ")}`);
+  return m;
+};
+function partnerOf(meas, x, T, alpha, larger) {
+  if (meas.partner) return meas.partner(x, T, alpha, larger);
+  const f = (y) => meas.term(x, y, alpha) - T;
+  if (larger) {
+    if (f(0) < 0) return NaN;
+    let lo2 = 0, hi2 = x;
+    for (let i = 0; i < 80; i++) {
+      const mid = 0.5 * (lo2 + hi2);
+      if (f(mid) >= 0) lo2 = mid;
+      else hi2 = mid;
+    }
+    return 0.5 * (lo2 + hi2);
+  }
+  let lo = x, hi = Math.max(x * 2, 1e-12);
+  for (let i = 0; i < 200 && f(hi) < 0; i++) {
+    lo = hi;
+    hi *= 2;
+    if (hi > 1e6) return NaN;
+  }
+  for (let i = 0; i < 80; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (f(mid) < 0) lo = mid;
+    else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+// src/spread.ts
+var DEFAULT_ALPHAS = Array.from({ length: 150 }, (_, i) => Math.round(0.02 * (i + 1) * 100) / 100);
+function spreadCurve(meas, x1, x2, totals, K = 50, alphas = DEFAULT_ALPHAS) {
+  const N = x1.length;
+  let hi = -Infinity, minPos = Infinity;
+  for (let i = 0; i < N; i++) {
+    hi = Math.max(hi, x1[i], x2[i]);
+    if (x1[i] > 0) minPos = Math.min(minPos, x1[i]);
+    if (x2[i] > 0) minPos = Math.min(minPos, x2[i]);
+  }
+  hi = Math.log10(hi);
+  const maxTot = Math.max(...totals);
+  const vf = meas.basis === "probability" ? Math.log10(0.5 / maxTot) : Math.log10(minPos);
+  const lo = meas.basis === "probability" ? -Math.log10(maxTot) : Math.log10(minPos);
+  const one = (a) => madAt(meas, x1, x2, a, K, vf, hi - lo);
+  const aTop = meas.alphaRange?.[1] ?? Infinity;
+  alphas = alphas.filter((a) => a < aTop);
+  const mad = alphas.map(one);
+  const madInfinity = meas.tunable && meas.alphaRange?.[1] === Infinity ? one(Infinity) : null;
+  return { alphas, mad, madInfinity, K };
+}
+function madAt(meas, x1, x2, a, K, vf, range) {
+  const N = x1.length;
+  if (N <= K) return NaN;
+  const d = new Float64Array(N);
+  for (let i = 0; i < N; i++) d[i] = meas.term(x1[i], x2[i], a);
+  const idx = Uint32Array.from({ length: N }, (_, i) => i).sort((i, j) => d[j] - d[i] || i - j);
+  const c = d[idx[K]];
+  if (!(c > 0)) return NaN;
+  const U = new Float64Array(K), V = new Float64Array(K);
+  for (let k = 0; k < K; k++) {
+    const i = idx[k], big = Math.max(x1[i], x2[i]), small = Math.min(x1[i], x2[i]);
+    U[k] = Math.log10(big);
+    V[k] = small > 0 ? Math.log10(small) : vf;
+  }
+  const cu = [], cv = [];
+  if (a === Infinity) {
+    const u0 = Math.log10(c);
+    for (let t = 0; t <= 400; t++) {
+      const u = u0 * t / 400;
+      cu.push(u);
+      cv.push(u);
+    }
+    for (let t = 1; t <= 400; t++) {
+      cu.push(u0);
+      cv.push(u0 + (vf - u0) * t / 400);
+    }
+  } else {
+    const vOf = (u) => {
+      const y = partnerOf(meas, Math.pow(10, u), c, a, true);
+      return y > 0 ? Math.log10(y) : -Infinity;
+    };
+    let l = vf, h = 0;
+    if (vOf(0) < vf) return NaN;
+    for (let i = 0; i < 60; i++) {
+      const mid = 0.5 * (l + h);
+      if (vOf(mid) >= vf) h = mid;
+      else l = mid;
+    }
+    const ub = h, S = 1500;
+    for (let t = 0; t <= S; t++) {
+      const u = ub + (0 - ub) * Math.pow(1 - t / S, 3);
+      const v = vOf(u);
+      if (v >= vf) {
+        cu.push(u);
+        cv.push(Math.min(v, u));
+      }
+    }
+    cu.push(ub);
+    cv.push(vf);
+  }
+  const L = new Float64Array(cu.length);
+  for (let j = 1; j < cu.length; j++) L[j] = L[j - 1] + Math.hypot(cu[j] - cu[j - 1], cv[j] - cv[j - 1]);
+  const s = new Float64Array(K);
+  for (let k = 0; k < K; k++) {
+    let best = Infinity, bj = 0;
+    for (let j = 0; j < cu.length; j++) {
+      const e = (U[k] - cu[j]) ** 2 + (V[k] - cv[j]) ** 2;
+      if (e < best) {
+        best = e;
+        bj = j;
+      }
+    }
+    s[k] = L[bj] / range;
+  }
+  const mean = s.reduce((x, y) => x + y, 0) / K;
+  return s.reduce((x, y) => x + Math.abs(y - mean), 0) / K;
+}
+
+// src/allotaxonograph.ts
+var SQRT2 = Math.SQRT2;
+var COLORS = {
+  // map background: one pale blue across both halves (Peter, 2026-12-21); list bars keep grey vs blue
+  map: "#c3e6f3",
+  mapLight: "#e6f5fa",
+  // loadcolors.m paleblue, palerblue
+  sys1: "#e3e3e3",
+  sys2: "#c3e6f3",
+  ink: "#000000",
+  grey: "#888888",
+  midGrey: "#555555"
+};
+function rankAxis(maxRank) {
+  const maxD = Math.max(1, Math.ceil(Math.log10(maxRank)));
+  const ticks = [];
+  for (let k = 0; k <= maxD; k++) ticks.push({ d: k, label: k === 0 ? "1" : k === 1 ? "10" : `10^${k}` });
+  return {
+    kind: "rank",
+    maxD,
+    nonzeroMaxD: maxD,
+    ticks,
+    depth: (x) => -Math.log10(x),
+    value: (d) => Math.pow(10, -d)
+  };
+}
+function probabilityAxis(pMax, pMin, min2zero) {
+  const top = Math.ceil(Math.log10(pMax) * 2 - 1e-9) / 2;
+  const lp = Math.log10(pMin);
+  const z = lp - min2zero;
+  const bottom = z - min2zero;
+  const pos = (p) => p >= pMin ? Math.log10(p) : p <= 0 ? z : z + (lp - z) * (p / pMin);
+  const inv = (u) => u >= lp ? Math.pow(10, u) : u <= z ? 0 : pMin * (u - z) / (lp - z);
+  const ticks = [];
+  for (let u = Math.floor(top * 2) / 2; u >= lp - 1e-9; u -= 0.5) ticks.push({ d: top - u, label: `10^${fmtNum(u)}` });
+  ticks.push({ d: top - z, label: "0" });
+  return {
+    kind: "probability",
+    maxD: top - bottom,
+    nonzeroMaxD: top - lp,
+    zeroD: top - z,
+    ticks,
+    depth: (p) => top - pos(p),
+    value: (d) => inv(top - d)
+  };
+}
+var fmtNum = (v) => Number.isInteger(v) ? String(v) : String(+v.toFixed(2));
+var esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+var commas = (v) => Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 1 });
+function alphaLabel(alpha) {
+  if (alpha === Infinity) return "\u221E";
+  const n = Math.round(alpha * 12);
+  const g = gcd(n, 12);
+  return n === 0 ? "0" : 12 / g === 1 ? String(n / g) : `${n / g}/${12 / g}`;
+}
+function gcd(a, b) {
+  return b ? gcd(b, a % b) : Math.abs(a);
+}
+function mathText(s, size) {
+  const m = s.match(/^(.*?)\^(.+)$/);
+  if (!m) return esc(s);
+  return `${esc(m[1])}<tspan dy="${-0.42 * size}" font-size="${0.72 * size}">${esc(m[2].replace("-", "\u2212"))}</tspan>`;
+}
+var MAGMA = ["#000004", "#1c1044", "#4f127b", "#812581", "#b5367a", "#e55064", "#fb8761", "#fec287", "#fcfdbf"];
+function magma(t) {
+  t = Math.min(1, Math.max(0, t));
+  const f = t * (MAGMA.length - 1), i = Math.min(MAGMA.length - 2, Math.floor(f)), w = f - i;
+  const a = hex(MAGMA[i]), b = hex(MAGMA[i + 1]);
+  return "#" + a.map((v, k) => Math.round(v + (b[k] - v) * w).toString(16).padStart(2, "0")).join("");
+}
+var shade = (h, f) => "#" + hex(h).map((v) => Math.round(v * f).toString(16).padStart(2, "0")).join("");
+var hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+var cellColor = (count, maxLog = 5) => magma(1 - 0.92 * Math.min(1, Math.log10(count) / maxLog));
+function allotaxonograph(m, settings) {
+  const S = {
+    typeName: "type",
+    cellLength: 1 / 15,
+    binWidth: 0.15,
+    nContours: 9,
+    contourCenterGap: 0.1,
+    min2zero: 0.75,
+    topN: 40,
+    maxLabelLength: 20,
+    font: "'Latin Modern Roman', 'CMU Serif', 'Computer Modern', serif",
+    ...settings
+  };
+  const typePlural = S.typeNamePlural ?? S.typeName + "s";
+  const alpha = settings.alpha === void 0 ? 1 : snapAlpha(S.alpha);
+  const N = m.types.length;
+  const meas = measureById(S.measure);
+  const [x1, x2] = values(m, meas.basis);
+  let axis;
+  if (meas.basis === "rank") axis = rankAxis(Math.max(...m.ranks[0], ...m.ranks[1]));
+  else {
+    let pMax = 0, pMin = Infinity;
+    for (let i = 0; i < N; i++) for (const p of [x1[i], x2[i]]) {
+      if (p > pMax) pMax = p;
+      if (p > 0 && p < pMin) pMin = p;
+    }
+    axis = probabilityAxis(pMax, pMin, S.min2zero);
+  }
+  const div = compute(meas, m, alpha);
+  const totals = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
+  const spread = S.spread === false || !meas.tunable ? null : S.spread ?? spreadCurve(meas, x1, x2, totals, S.spreadK ?? 50);
+  const d1 = x1.map((v) => axis.depth(v)), d2 = x2.map((v) => axis.depth(v));
+  const W = 1540, H = 940;
+  const mapW = 840;
+  const s = mapW / (SQRT2 * axis.maxD);
+  const cx = 500, top0 = 48;
+  const X = (a, b) => cx + (a - b) * s / SQRT2;
+  const Y = (a, b) => top0 + (a + b) * s / SQRT2;
+  const P = (a, b) => `${X(a, b).toFixed(2)},${Y(a, b).toFixed(2)}`;
+  const D = axis.maxD;
+  const out = [];
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${esc(S.font)}">`);
+  out.push(`<rect width="${W}" height="${H}" fill="white"/>`);
+  out.push(`<polygon points="${P(0, 0)} ${P(D, 0)} ${P(D, D)} ${P(0, D)}" fill="${COLORS.map}"/>`);
+  if (axis.zeroD !== void 0) {
+    const z = axis.nonzeroMaxD;
+    out.push(`<polygon points="${P(0, z)} ${P(0, D)} ${P(z, D)} ${P(z, z)}" fill="${COLORS.mapLight}"/>`);
+    out.push(`<polygon points="${P(z, 0)} ${P(D, 0)} ${P(D, z)} ${P(z, z)}" fill="${COLORS.mapLight}"/>`);
+    out.push(`<polygon points="${P(z, z)} ${P(z, D)} ${P(D, D)} ${P(D, z)}" fill="white"/>`);
+  }
+  for (const t of axis.ticks) {
+    if (t.d <= 0 || t.d >= D) continue;
+    out.push(`<line x1="${X(t.d, 0)}" y1="${Y(t.d, 0)}" x2="${X(t.d, D)}" y2="${Y(t.d, D)}" stroke="#9a9a9a" stroke-width="0.5" stroke-dasharray="1.5 2.5"/>`);
+    out.push(`<line x1="${X(0, t.d)}" y1="${Y(0, t.d)}" x2="${X(D, t.d)}" y2="${Y(D, t.d)}" stroke="#9a9a9a" stroke-width="0.5" stroke-dasharray="1.5 2.5"/>`);
+  }
+  out.push(...contourPaths(meas, axis, alpha, S.nContours, S.contourCenterGap, X, Y));
+  out.push(`<line x1="${X(0, 0)}" y1="${Y(0, 0)}" x2="${X(D, D)}" y2="${Y(D, D)}" stroke="#333" stroke-width="0.6"/>`);
+  const L = S.cellLength;
+  const cells = /* @__PURE__ */ new Map();
+  for (let k = 0; k < N; k++) {
+    const i = Math.floor(d1[k] / L), j = Math.floor(d2[k] / L), key = i + "," + j;
+    const c = cells.get(key);
+    if (c) {
+      c.n++;
+      c.members.push(k);
+    } else cells.set(key, { i, j, n: 1, members: [k] });
+  }
+  let maxCount = 1;
+  for (const c of cells.values()) maxCount = Math.max(maxCount, c.n);
+  const maxLog = Math.max(5, Math.ceil(Math.log10(maxCount)));
+  for (const c of [...cells.values()].sort((a, b) => a.n - b.n)) {
+    const a = c.i * L, b = c.j * L;
+    out.push(`<polygon class="cell" data-members="${c.members.join(" ")}" points="${P(a, b)} ${P(a + L, b)} ${P(a + L, b + L)} ${P(a, b + L)}" fill="${cellColor(c.n, maxLog)}" stroke="${shade(cellColor(c.n, maxLog), 0.7)}" stroke-width="0.6"/>`);
+  }
+  out.push(`<polygon points="${P(0, 0)} ${P(D, 0)} ${P(D, D)} ${P(0, D)}" fill="none" stroke="#444" stroke-width="0.8"/>`);
+  const el = div.elements;
+  const yrot = (k) => (d1[k] + d2[k]) / SQRT2;
+  const maxEl = Math.max(...el);
+  const bins = /* @__PURE__ */ new Map();
+  for (let k = 0; k < N; k++) {
+    if (el[k] <= 0) continue;
+    const b = Math.floor(yrot(k) / S.binWidth);
+    const e = bins.get(b) ?? { left: -1, right: -1 };
+    if (x1[k] > x2[k]) {
+      if (e.left < 0 || el[k] > el[e.left]) e.left = k;
+    } else if (e.right < 0 || el[k] > el[e.right]) e.right = k;
+    bins.set(b, e);
+  }
+  const trunc = (w) => w.length > S.maxLabelLength ? w.slice(0, S.maxLabelLength - 6) + "..." + w.slice(-3) : w;
+  for (const [b, e] of bins) {
+    const yc = top0 + (b + 0.5) * S.binWidth * s;
+    for (const [k, side] of [[e.left, -1], [e.right, 1]]) {
+      if (k < 0) continue;
+      const grey = Math.round(255 * (1 - el[k] / maxEl) * 0.65);
+      out.push(`<text class="label" data-k="${k}" x="${(X(d1[k], d2[k]) + side * 7).toFixed(1)}" y="${(yc + 5).toFixed(1)}" font-size="15" text-anchor="${side < 0 ? "end" : "start"}" fill="rgb(${grey},${grey},${grey})">${esc(trunc(m.types[k]))}</text>`);
+    }
+  }
+  const axisWord = axis.kind === "rank" ? "Rank" : "Probability";
+  const axisSym = axis.kind === "rank" ? "r" : "p";
+  for (const t of axis.ticks) {
+    if (t.d > D) continue;
+    out.push(`<text x="${X(t.d, D) - 10}" y="${Y(t.d, D) + 4}" font-size="14" text-anchor="end">${mathText(t.label, 14)}</text>`);
+    out.push(`<text x="${X(D, t.d) + 10}" y="${Y(D, t.d) + 4}" font-size="14" text-anchor="start">${mathText(t.label, 14)}</text>`);
+  }
+  const midL = [X(D * 0.62, D) - 62, Y(D * 0.62, D) + 62], midR = [X(D, D * 0.62) + 62, Y(D, D * 0.62) + 62];
+  out.push(`<text transform="translate(${midL[0]},${midL[1]}) rotate(45)" font-size="18" text-anchor="middle"><tspan x="0">${axisWord} <tspan font-style="italic">${axisSym}</tspan></tspan><tspan x="0" dy="22">for</tspan><tspan x="0" dy="22">${esc(S.system1Name)}</tspan></text>`);
+  out.push(`<text transform="translate(${midR[0]},${midR[1]}) rotate(-45)" font-size="18" text-anchor="middle"><tspan x="0">${axisWord} <tspan font-style="italic">${axisSym}</tspan></tspan><tspan x="0" dy="22">for</tspan><tspan x="0" dy="22">${esc(S.system2Name)}</tspan></text>`);
+  out.push(`<text x="${cx - 14}" y="${top0 - 14}" font-size="19" text-anchor="end">\u03A9<tspan dy="5" font-size="13">1</tspan><tspan dy="-5">: ${esc(S.system1Name)}</tspan></text>`);
+  out.push(`<text x="${cx + 14}" y="${top0 - 14}" font-size="19" text-anchor="start">\u03A9<tspan dy="5" font-size="13">2</tspan><tspan dy="-5">: ${esc(S.system2Name)}</tspan></text>`);
+  out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30));
+  if (spread) out.push(...spreadPlot(spread, alpha, cx + 215, top0 + 40, 220, 120));
+  out.push(...countLegend(22, H - 330, maxLog));
+  out.push(...balances(m, cx + 400, H - 70, typePlural));
+  out.push(...contributionList(m, div, x1, x2, S.topN, 1240, 20, trunc));
+  out.push("</svg>");
+  return out.join("\n");
+}
+function contourPaths(meas, axis, alpha, n, gap, X, Y) {
+  const turb = meas.id === "rtd" || meas.id === "ptd";
+  const a = turb && alpha === 0 && axis.kind === "probability" ? 1e-5 : alpha;
+  const D = axis.maxD, out = [];
+  const xBottom = axis.value(D);
+  const style = 'fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="0.6"';
+  const dotted = 'fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="0.8" stroke-dasharray="1 3"';
+  for (let k = 1; k <= n; k++) {
+    const dk = k / (n + 1) * axis.nonzeroMaxD;
+    const T = meas.term(axis.value(dk), xBottom, a);
+    for (const side of [0, 1]) {
+      const pt = (dFree, dPartner) => side === 0 ? [dFree, dPartner] : [dPartner, dFree];
+      const solid = [[]], dots = [[]];
+      let lastBand = null;
+      const push = (band, p) => {
+        const [u, v] = p;
+        if (Math.abs(u - v) / Math.SQRT2 < gap) {
+          solid.push([]);
+          dots.push([]);
+          lastBand = null;
+          return;
+        }
+        if (lastBand && lastBand !== band) {
+          const prev = (lastBand === "solid" ? solid : dots).at(-1).at(-1);
+          (band === "solid" ? solid : dots).push(prev ? [prev] : []);
+        }
+        (band === "solid" ? solid : dots).at(-1).push(`${X(u, v).toFixed(2)},${Y(u, v).toFixed(2)}`);
+        lastBand = band;
+      };
+      if (turb && a === Infinity) {
+        const dF = axis.depth(T);
+        for (let t = 0; t <= 200; t++) {
+          const dp = dF + (D - dF) * t / 200;
+          push("solid", pt(dF, dp));
+        }
+      } else {
+        const steps = 700;
+        for (let t = 0; t <= steps; t++) {
+          const dF = t / steps * axis.nonzeroMaxD;
+          const xF = axis.value(dF);
+          const xP = partnerOf(meas, xF, T, a, true);
+          if (!(xP >= 0)) continue;
+          const dP = axis.depth(xP);
+          if (dP > D) continue;
+          const inBand = axis.kind === "probability" && xP > 0 && dP > axis.nonzeroMaxD;
+          push(inBand ? "dots" : "solid", pt(dF, dP));
+        }
+        if (axis.kind === "probability" && a > 0) {
+          const xF0 = zeroCrossing(meas, T, a);
+          const dF0 = axis.depth(xF0);
+          if (dF0 <= axis.nonzeroMaxD) {
+            push("dots", pt(dF0, axis.zeroD));
+            solid.push([]);
+            lastBand = null;
+            push("solid", pt(dF0, axis.zeroD));
+            push("solid", pt(dF0, D));
+          }
+        }
+      }
+      for (const seg of solid) if (seg.length > 1) out.push(`<polyline points="${seg.join(" ")}" ${style}/>`);
+      for (const seg of dots) if (seg.length > 1) out.push(`<polyline points="${seg.join(" ")}" ${dotted}/>`);
+    }
+  }
+  return out;
+}
+function zeroCrossing(meas, T, a) {
+  if (meas.id === "ptd") return Math.pow(Math.pow(a / (a + 1) * T, a + 1), 1 / a);
+  let lo = 0, hi = 1;
+  if (meas.term(hi, 0, a) < T) return Infinity;
+  for (let i = 0; i < 80; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (meas.term(mid, 0, a) < T) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+function formulaSvg(src, v) {
+  const sub = (t) => `<tspan font-size="11" dy="4">${t}</tspan><tspan dy="-4">\u200B</tspan>`;
+  const sup = (t) => `<tspan font-size="11" dy="-7">${esc(t)}</tspan><tspan dy="7">\u200B</tspan>`;
+  let out = "", i = 0;
+  while (i < src.length) {
+    if (src.startsWith("v1", i) || src.startsWith("v2", i)) {
+      out += `<tspan font-style="italic">${v}</tspan>${sub("\u03C4," + src[i + 1])}`;
+      i += 2;
+    } else if (src.startsWith("^{", i)) {
+      let j = i + 2, depth = 1;
+      while (j < src.length && depth) {
+        if (src[j] === "{") depth++;
+        if (src[j] === "}") depth--;
+        j++;
+      }
+      out += sup(src.slice(i + 2, j - 1));
+      i = j;
+    } else {
+      out += esc(src[i]);
+      i++;
+    }
+  }
+  return out;
+}
+function instrumentBlock(meas, alpha, Dval, x, y) {
+  const o = [];
+  o.push(`<text x="${x}" y="${y}" font-size="16" fill="${COLORS.grey}">Instrument: <tspan font-weight="bold">${esc(meas.name)}</tspan></text>`);
+  const a = alphaLabel(alpha);
+  if (meas.tunable) {
+    const marks = [0, 1 / 4, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 5, Infinity].filter((v2) => v2 <= (meas.alphaRange?.[1] ?? Infinity));
+    const labs = marks.map(alphaLabel);
+    const x0 = x, x1 = x + 31 * (marks.length - 1), yy = y + 52, step = (x1 - x0) / (marks.length - 1);
+    o.push(`<line x1="${x0}" y1="${yy}" x2="${x1}" y2="${yy}" stroke="#333" stroke-width="0.8"/>`);
+    marks.forEach((_, i) => {
+      o.push(`<line x1="${x0 + i * step}" y1="${yy - 4}" x2="${x0 + i * step}" y2="${yy + 4}" stroke="#333" stroke-width="0.8"/>`);
+      o.push(`<text x="${x0 + i * step}" y="${yy + 20}" font-size="12" text-anchor="middle">${labs[i]}</text>`);
+    });
+    let pos = marks.length - 1;
+    if (alpha !== Infinity) {
+      for (let i = 0; i < marks.length - 1; i++) if (alpha <= marks[i + 1]) {
+        pos = i + (alpha - marks[i]) / ((marks[i + 1] === Infinity ? 10 : marks[i + 1]) - marks[i]);
+        break;
+      }
+    }
+    const ax = x0 + pos * step;
+    o.push(`<path d="M ${ax - 6} ${yy - 14} L ${ax + 6} ${yy - 14} L ${ax} ${yy - 5} Z" fill="#000"/>`);
+    o.push(`<text x="${ax}" y="${yy - 19}" font-size="15" text-anchor="middle"><tspan font-style="italic">\u03B1</tspan>=${a}</text>`);
+  }
+  const v = meas.basis === "rank" ? "r" : "p";
+  const sym = meas.tunable ? `<tspan font-size="11" dy="-8">${esc(meas.symbol)}</tspan><tspan font-size="11" dy="13" dx="-7">${a}</tspan><tspan dy="-5">\u200B</tspan>` : `<tspan font-size="11" dy="-8">${esc(meas.symbol)}</tspan><tspan dy="8">\u200B</tspan>`;
+  o.push(`<text x="${x}" y="${y + 120}" font-size="17" fill="${COLORS.grey}"><tspan font-style="italic">D</tspan>${sym}(\u03A9<tspan font-size="11" dy="4">1</tspan><tspan dy="-4"> \u2016 \u03A9</tspan><tspan font-size="11" dy="4">2</tspan><tspan dy="-4">) = ${Dval.toFixed(3)}</tspan></text>`);
+  o.push(`<text x="${x}" y="${y + 150}" font-size="16" fill="${COLORS.grey}">\u221D \u03A3<tspan font-size="10" dy="4">\u03C4</tspan><tspan dy="-4"> </tspan>${formulaSvg(meas.formula(a), meas.basis === "rank" ? "r\u207B\xB9" : "p")}</text>`);
+  return o;
+}
+function spreadPlot(sp, alpha, x, y, w, h) {
+  const o = [];
+  const aLast = sp.alphas[sp.alphas.length - 1], aMax = aLast <= 1 ? 1 : aLast;
+  const vals = [...sp.mad, sp.madInfinity ?? NaN].filter(Number.isFinite);
+  const yMax = Math.max(0.05, Math.ceil(Math.max(...vals) * 20) / 20);
+  const wMain = w - 34;
+  const px = (a) => a === Infinity ? x + w - 8 : x + a / aMax * wMain;
+  const py = (v) => y + h - v / yMax * h;
+  o.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="white" fill-opacity="0.85" stroke="#999" stroke-width="0.6"/>`);
+  for (const t of aMax <= 1 ? [0, 0.25, 0.5, 0.75, 1] : [0, 1, 2, 3]) if (t <= aMax) {
+    o.push(`<line x1="${px(t)}" y1="${y + h}" x2="${px(t)}" y2="${y + h + 4}" stroke="#333" stroke-width="0.7"/>`);
+    o.push(`<text x="${px(t)}" y="${y + h + 16}" font-size="11" text-anchor="middle">${alphaLabel(t)}</text>`);
+  }
+  if (sp.madInfinity !== null) o.push(`<line x1="${x + wMain + 8}" y1="${y}" x2="${x + wMain + 8}" y2="${y + h}" stroke="#bbb" stroke-width="0.6" stroke-dasharray="2 2"/>`);
+  if (sp.madInfinity !== null) o.push(`<text x="${px(Infinity)}" y="${y + h + 16}" font-size="11" text-anchor="middle">\u221E</text>`);
+  for (const t of [0, yMax / 2, yMax]) {
+    o.push(`<text x="${x - 4}" y="${py(t) + 4}" font-size="10" text-anchor="end">${+t.toFixed(3)}</text>`);
+  }
+  const pts = sp.alphas.map((a, i) => [a, sp.mad[i]]).filter(([, v]) => Number.isFinite(v));
+  o.push(`<polyline points="${pts.map(([a, v]) => `${px(a).toFixed(1)},${py(v).toFixed(1)}`).join(" ")}" fill="none" stroke="#2b67c6" stroke-width="1.4"/>`);
+  if (sp.madInfinity !== null && Number.isFinite(sp.madInfinity)) o.push(`<circle cx="${px(Infinity)}" cy="${py(sp.madInfinity)}" r="2.6" fill="#2b67c6"/>`);
+  const cur = alpha === Infinity ? sp.madInfinity : interp(sp.alphas, sp.mad, alpha);
+  if (alpha === Infinity || alpha <= aMax) {
+    o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="#000" stroke-width="0.8" stroke-opacity="0.6"/>`);
+    if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="4" fill="#000"/>`);
+  }
+  o.push(`<text x="${x + w / 2}" y="${y - 7}" font-size="12" text-anchor="middle" fill="${COLORS.midGrey}">Spread of top ${sp.K} along contours (MAD)</text>`);
+  o.push(`<text x="${x + wMain / 2}" y="${y + h + 30}" font-size="12" text-anchor="middle" font-style="italic">\u03B1</text>`);
+  return o;
+}
+function interp(xs, ys, x) {
+  if (x <= xs[0]) return ys[0];
+  for (let i = 1; i < xs.length; i++) if (x <= xs[i]) {
+    const t = (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
+    return ys[i - 1] + t * (ys[i] - ys[i - 1]);
+  }
+  return ys[ys.length - 1];
+}
+function countLegend(x, y, maxLog) {
+  const o = [], h = 220, w = 14;
+  const steps = 60;
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    o.push(`<rect x="${x}" y="${(y + t * h).toFixed(2)}" width="${w}" height="${(h / steps + 0.5).toFixed(2)}" fill="${cellColor(Math.pow(10, t * maxLog), maxLog)}"/>`);
+  }
+  for (let k = 0; k <= maxLog; k++) {
+    const yy = y + k / maxLog * h;
+    o.push(`<text x="${x + w + 8}" y="${yy + 5}" font-size="14">${commas(Math.pow(10, k))}</text>`);
+  }
+  o.push(`<text x="${x}" y="${y + h + 28}" font-size="14">Counts per cell</text>`);
+  return o;
+}
+function balances(m, x, y, typePlural) {
+  const sum = (a) => {
+    let s = 0;
+    for (let i = 0; i < a.length; i++) s += a[i];
+    return s;
+  };
+  const c1 = sum(m.counts[0]), c2 = sum(m.counts[1]);
+  const N = m.types.length, N1 = sum(m.presence[0]), N2 = sum(m.presence[1]);
+  let e1 = 0, e2 = 0;
+  for (let i = 0; i < N; i++) {
+    if (m.presence[0][i] && !m.presence[1][i]) e1++;
+    if (m.presence[1][i] && !m.presence[0][i]) e2++;
+  }
+  const rows = [
+    ["total counts", c1 / (c1 + c2), c2 / (c1 + c2)],
+    [`all ${typePlural}`, N1 / N, N2 / N],
+    [`exclusive ${typePlural}`, N1 ? e1 / N1 : 0, N2 ? e2 / N2 : 0]
+  ];
+  const o = [`<text x="${x}" y="${y - 12}" font-size="13" fill="${COLORS.midGrey}" text-anchor="middle">Balances:</text>`];
+  const half = 60;
+  rows.forEach(([lab, a, b], i) => {
+    const yy = y + i * 22;
+    o.push(`<rect x="${x - a * half}" y="${yy - 13}" width="${a * half}" height="17" fill="${COLORS.sys1}"/>`);
+    o.push(`<rect x="${x}" y="${yy - 13}" width="${b * half}" height="17" fill="${COLORS.sys2}"/>`);
+    o.push(`<text x="${x - half - 4}" y="${yy}" font-size="13" text-anchor="end" fill="${COLORS.midGrey}">${(100 * a).toFixed(1)}%</text>`);
+    o.push(`<text x="${x}" y="${yy}" font-size="13" text-anchor="middle" fill="${COLORS.midGrey}">${esc(lab)}</text>`);
+    o.push(`<text x="${x + half + 4}" y="${yy}" font-size="13" fill="${COLORS.midGrey}">${(100 * b).toFixed(1)}%</text>`);
+  });
+  return o;
+}
+function contributionList(m, div, x1, x2, topN, axisX, y0, trunc) {
+  const o = [];
+  const rows = Array.from(div.order.slice(0, topN));
+  const maxV = Math.max(...rows.map((k) => div.elements[k]));
+  const pct = (v) => 100 * v;
+  const maxPct = pct(maxV);
+  const e = Math.floor(Math.log10(maxPct));
+  const unit = Math.pow(10, e);
+  const R = maxPct / unit;
+  const step = R > 5 ? 2 : R > 2 ? 1 : 0.5;
+  const ext = Math.ceil(R * 1.02 / step) * step;
+  const halfW = 250, scale = halfW / (ext * unit);
+  const rowH = 19.5, yTop = y0 + 70;
+  o.push(`<text x="${axisX}" y="${y0 + 10}" font-size="19" text-anchor="middle">Divergence contribution <tspan font-style="italic">\u03B4D</tspan>${e === 0 ? " (%)" : ` (\xD710<tspan dy="-7" font-size="12">${e < 0 ? "\u2212" : ""}${Math.abs(e)}</tspan><tspan dy="7">%)</tspan>`}</text>`);
+  o.push(`<line x1="${axisX - halfW}" y1="${y0 + 46}" x2="${axisX + halfW}" y2="${y0 + 46}" stroke="#000" stroke-width="0.8"/>`);
+  for (let t = -ext; t <= ext + 1e-9; t += step) {
+    const xx = axisX + t * unit * scale;
+    o.push(`<line x1="${xx}" y1="${y0 + 46}" x2="${xx}" y2="${y0 + 51}" stroke="#000" stroke-width="0.8"/>`);
+    o.push(`<text x="${xx}" y="${y0 + 40}" font-size="13" text-anchor="middle">${+Math.abs(t).toFixed(1)}</text>`);
+  }
+  const r = (v) => Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 1 });
+  rows.forEach((k, i) => {
+    const y = yTop + i * rowH;
+    const w = pct(div.elements[k]) * scale;
+    const left = x1[k] > x2[k];
+    const excl = m.presence[0][k] && !m.presence[1][k] ? "\u25C2" : m.presence[1][k] && !m.presence[0][k] ? "\u25B8" : "";
+    const name = esc(trunc(m.types[k]));
+    const pair = `${r(m.ranks[0][k])}\u21CC${r(m.ranks[1][k])}`;
+    o.push(`<g class="row" data-k="${k}">`);
+    o.push(`<rect x="${axisX - 250}" y="${y - 15}" width="500" height="${rowH}" fill="transparent"/>`);
+    o.push(`<rect x="${left ? axisX - w : axisX}" y="${y - 14}" width="${w}" height="17" fill="${left ? COLORS.sys1 : COLORS.sys2}"/>`);
+    if (left) {
+      o.push(`<text x="${axisX - 3}" y="${y}" font-size="15" text-anchor="end">${excl}${name}</text>`);
+      o.push(`<text x="${axisX + 3}" y="${y}" font-size="15" fill="${COLORS.grey}">${pair}</text>`);
+    } else {
+      o.push(`<text x="${axisX + 3}" y="${y}" font-size="15">${name}${excl}</text>`);
+      o.push(`<text x="${axisX - 3}" y="${y}" font-size="15" text-anchor="end" fill="${COLORS.grey}">${pair}</text>`);
+    }
+    o.push("</g>");
+  });
+  return o;
+}
+
+// bin/allotax.ts
+function parseArgs(argv) {
+  const pos = [], opt = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "-o") opt.out = argv[++i];
+    else if (a.startsWith("--")) {
+      const k = a.slice(2);
+      if (k === "sweep" || k === "help") opt[k] = true;
+      else opt[k] = argv[++i];
+    } else pos.push(a);
+  }
+  return { pos, opt };
+}
+var readSystem = (path) => parseSystem(readFileSync(path, "utf8"));
+var parseAlpha = (s) => /^inf/i.test(s) ? Infinity : s.includes("/") ? +s.split("/")[0] / +s.split("/")[1] : +s;
+function findChrome(given) {
+  const c = [
+    given,
+    process.env.CHROME,
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser"
+  ].filter(Boolean);
+  const f = c.find((p) => existsSync(p));
+  if (!f) throw new Error("No Chrome/Chromium found for PDF output; pass --chrome <path> or write .svg");
+  return f;
+}
+function svgsToPdf(svgs, out, chrome) {
+  const dir = mkdtempSync(join(tmpdir(), "allotax-"));
+  const w = 1540, h = 940;
+  const html = `<!doctype html><meta charset="utf-8"><style>@page{size:${w}px ${h}px;margin:0}body{margin:0}
+    .p{width:${w}px;height:${h}px;page-break-after:always;overflow:hidden}.p:last-child{page-break-after:auto}</style>
+    ${svgs.map((s) => `<div class="p">${s}</div>`).join("\n")}`;
+  writeFileSync(join(dir, "f.html"), html);
+  execFileSync(chrome, [
+    "--headless=new",
+    "--no-sandbox",
+    "--disable-gpu",
+    "--no-pdf-header-footer",
+    `--print-to-pdf=${resolve(out)}`,
+    "file://" + join(dir, "f.html")
+  ], { stdio: "ignore" });
+  rmSync(dir, { recursive: true, force: true });
+}
+function main() {
+  const { pos, opt } = parseArgs(process.argv.slice(2));
+  if (opt.help || pos.length !== 2) {
+    console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l) => l.startsWith("//")).map((l) => l.slice(3)).join("\n"));
+    console.log("Measures: " + MEASURES.map((m2) => `${m2.id} (${m2.name})`).join(", "));
+    process.exit(pos.length === 2 ? 0 : 1);
+  }
+  const [f1, f2] = pos;
+  const names = typeof opt.names === "string" ? opt.names.split("|") : [basename(f1), basename(f2)];
+  const meas = measureById(opt.measure ?? "ptd");
+  const out = opt.out ?? "allotaxonograph.pdf";
+  const m = combine(readSystem(f1), readSystem(f2));
+  const base = { measure: meas.id, system1Name: names[0], system2Name: names[1], typeName: opt.type ?? "type" };
+  const [x1, x2] = values(m, meas.basis);
+  const totals = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
+  const spread = meas.tunable ? spreadCurve(meas, x1, x2, totals, 50) : false;
+  const alphas = opt.sweep ? [...Array.from({ length: 25 }, (_, i) => i / 12), 3, 5, Infinity].filter((a) => a <= (meas.alphaRange?.[1] ?? Infinity) && !(meas.id === "gjsd" && a >= 1)) : [parseAlpha(opt.alpha ?? "1/3")];
+  const svgs = alphas.map((alpha) => allotaxonograph(m, { ...base, alpha, spread }));
+  if (out.endsWith(".svg")) {
+    writeFileSync(out, svgs[0]);
+  } else svgsToPdf(svgs, out, findChrome(opt.chrome));
+  console.log(`${out}: ${m.types.length.toLocaleString("en-US")} types, ${meas.name}, ${alphas.length} page(s)`);
+}
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("allotax.mjs")) main();
+export {
+  readSystem,
+  svgsToPdf
+};
