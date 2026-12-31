@@ -1,7 +1,7 @@
 // Interactive allotaxonometer: same renderer as the CLI, driven by controls.
 import { combine, type Mixed, type System } from '../src/core.ts';
 import { allotaxonograph, mapPoint, mapLabel } from '../src/allotaxonograph.ts';
-import { MEASURES, measureById, values, compute, measureLabel, infiniteFor, type Param } from '../src/measures.ts';
+import { MEASURES, measureById, values, compute, measureLabel, infiniteFor, type Param, type Measure } from '../src/measures.ts';
 import { spreadCurve, type SpreadCurve } from '../src/spread.ts';
 import { parseSystem } from '../src/io.ts';
 
@@ -26,11 +26,19 @@ let state: State | null = null;
 let examples: Example[] = [];
 let alpha = 1 / 3;
 
+/** A tunable measure that is infinite, for some setting of its parameter, once a type is in one system only. */
+function canExplode(m: Measure): boolean {
+  if (m.id === 'rtd' || m.id === 'ptd') return false;   // finite by construction (normalized)
+  const p = m.param!, hi = Number.isFinite(p.hi) ? p.hi : 20;
+  for (let i = 1; i < 60; i++) { const [a, b] = infiniteFor(m, p.lo + (hi - p.lo) * i / 60); if (a || b) return true; }
+  return false;
+}
+
 { // instruments: tunable first, then one group per effective alpha
   const groups = new Map<string, HTMLOptGroupElement>();
   for (const m of MEASURES) {
     const [i1, i2] = infiniteFor(m);
-    const inf = !m.tunable && (i1 || i2);
+    const inf = m.tunable ? canExplode(m) : i1 || i2;
     const key = m.tunable ? 'Tunable' : m.asymmetric && !inf && m.effectiveAlpha === undefined ? 'Asymmetric' : `α ${m.approxAlpha ? '≈' : '='} ${fmtAlpha(m.effectiveAlpha ?? NaN)}`;
     if (!groups.has(key)) { const g = document.createElement('optgroup'); g.label = key; groups.set(key, g); measureSel.appendChild(g); }
     groups.get(key)!.appendChild(new Option((inf ? '💥 ' : '') + measureLabel(m, fmtAlpha) + (m.asymmetric ? ', asymmetric' : ''), m.id));
@@ -40,7 +48,7 @@ let alpha = 1 / 3;
   // exact before approximate: α = x ahead of α ≈ x
   for (const [k, g] of groups) if (k.includes('≈')) { const e = groups.get(k.replace('≈', '=')); if (e) measureSel.insertBefore(e, g); }
   // a note at the top: what the burst means
-  const note = new Option('Note: 💥 means the divergence is infinite if a type is in one system only', ''); note.disabled = true;
+  const note = new Option('Note: 💥 means the divergence is (or can be) infinite if a type is in one system only', ''); note.disabled = true;
   measureSel.insertBefore(note, measureSel.firstChild);
   // each fixed-α group starts with PTD at that α (value ptd@α: picks the tunable PTD and sets α)
   const ptd = measureById('ptd');
