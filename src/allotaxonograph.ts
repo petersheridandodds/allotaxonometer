@@ -248,8 +248,10 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   out.push(`<text transform="translate(${midR[0]},${midR[1]}) rotate(-45)" font-size="18" text-anchor="middle"><tspan x="0">${axisWord} <tspan font-style="italic">${axisSym}</tspan></tspan><tspan x="0" dy="22">for</tspan><tspan x="0" dy="22">${esc(S.system2Name)}</tspan></text>`);
 
   // titles
-  out.push(`<text x="${cx - 14}" y="${top0 - 14}" font-size="19" text-anchor="end">Ω<tspan dy="5" font-size="13">1</tspan><tspan dy="-5">: ${esc(S.system1Name)}</tspan></text>`);
-  out.push(`<text x="${cx + 14}" y="${top0 - 14}" font-size="19" text-anchor="start">Ω<tspan dy="5" font-size="13">2</tspan><tspan dy="-5">: ${esc(S.system2Name)}</tspan></text>`);
+  // "Ω1: A  versus  Ω2: B", with "versus" centred over the top point of the diamond
+  out.push(`<text x="${cx}" y="${top0 - 14}" font-size="19" text-anchor="middle">versus</text>`);
+  out.push(`<text x="${cx - 40}" y="${top0 - 14}" font-size="19" text-anchor="end">Ω<tspan dy="5" font-size="13">1</tspan><tspan dy="-5">: ${esc(S.system1Name)}</tspan></text>`);
+  out.push(`<text x="${cx + 40}" y="${top0 - 14}" font-size="19" text-anchor="start">Ω<tspan dy="5" font-size="13">2</tspan><tspan dy="-5">: ${esc(S.system2Name)}</tspan></text>`);
 
   // instrument, alpha dial, divergence
   out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30, spread ? spread.peaks : []));

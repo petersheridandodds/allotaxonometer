@@ -766,8 +766,9 @@ function allotaxonograph(m, settings) {
   const midL = [X(D * 0.62, D) - 62, Y(D * 0.62, D) + 62], midR = [X(D, D * 0.62) + 62, Y(D, D * 0.62) + 62];
   out.push(`<text transform="translate(${midL[0]},${midL[1]}) rotate(45)" font-size="18" text-anchor="middle"><tspan x="0">${axisWord} <tspan font-style="italic">${axisSym}</tspan></tspan><tspan x="0" dy="22">for</tspan><tspan x="0" dy="22">${esc(S.system1Name)}</tspan></text>`);
   out.push(`<text transform="translate(${midR[0]},${midR[1]}) rotate(-45)" font-size="18" text-anchor="middle"><tspan x="0">${axisWord} <tspan font-style="italic">${axisSym}</tspan></tspan><tspan x="0" dy="22">for</tspan><tspan x="0" dy="22">${esc(S.system2Name)}</tspan></text>`);
-  out.push(`<text x="${cx - 14}" y="${top0 - 14}" font-size="19" text-anchor="end">\u03A9<tspan dy="5" font-size="13">1</tspan><tspan dy="-5">: ${esc(S.system1Name)}</tspan></text>`);
-  out.push(`<text x="${cx + 14}" y="${top0 - 14}" font-size="19" text-anchor="start">\u03A9<tspan dy="5" font-size="13">2</tspan><tspan dy="-5">: ${esc(S.system2Name)}</tspan></text>`);
+  out.push(`<text x="${cx}" y="${top0 - 14}" font-size="19" text-anchor="middle">versus</text>`);
+  out.push(`<text x="${cx - 40}" y="${top0 - 14}" font-size="19" text-anchor="end">\u03A9<tspan dy="5" font-size="13">1</tspan><tspan dy="-5">: ${esc(S.system1Name)}</tspan></text>`);
+  out.push(`<text x="${cx + 40}" y="${top0 - 14}" font-size="19" text-anchor="start">\u03A9<tspan dy="5" font-size="13">2</tspan><tspan dy="-5">: ${esc(S.system2Name)}</tspan></text>`);
   out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30, spread ? spread.peaks : []));
   if (spread) out.push(...spreadPlot(spread, alpha, meas.alphaRange?.[1] ?? Infinity, cx + 175, top0 + 46, 300, 120));
   out.push(...countLegend(22, H - 330, maxLog));
