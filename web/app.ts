@@ -211,7 +211,7 @@ fig.addEventListener('mousemove', ev => {
     const inTop = ks.filter(k => state!.top40!.has(k)), n = ks.length, kTop = inTop.length;
     const sentence = n === 1 ? (kTop ? 'In the top 40.' : 'Not in the top 40.')
       : n === 2 ? (kTop === 2 ? 'Both are in the top 40.' : kTop === 1 ? `${escapeHtml(state!.m.types[inTop[0]])} is in the top 40.` : 'Neither are in the top 40.')
-      : kTop === n ? 'All are in the top 40.' : kTop === 0 ? 'None is in the top 40.' : `${kTop} ${kTop === 1 ? 'is' : 'are'} in the top 40.`;
+      : kTop === n ? 'All are in the top 40.' : kTop === 0 ? 'None are in the top 40.' : `${kTop} ${kTop === 1 ? 'is' : 'are'} in the top 40.`;
     const note = `<div class="note2">${sentence}</div>`;
     tip.innerHTML = `<div class="cap">${ks.length.toLocaleString()} ${ks.length > 1 ? state!.typePlural : state!.typeName} in this cell${ks.length > 10 ? ', 10 shown' : ''}</div><table>${TABLE_HEAD(state!.typeName, true)}<tbody>${ks.slice(0, 10).map(k => describe(k, el)).join('')}${more}</tbody><tfoot>${total}</tfoot></table>${note}`;
     tip.style.display = 'block';
