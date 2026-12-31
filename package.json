@@ -4,6 +4,7 @@
   "description": "Allotaxonographs (map and list) for rank-turbulence, probability-turbulence and other divergences, as SVG/PDF from Node and as an interactive web page.",
   "type": "module",
   "private": true,
+  "license": "MIT",
   "bin": {
     "allotax": "dist/allotax.mjs"
   },
