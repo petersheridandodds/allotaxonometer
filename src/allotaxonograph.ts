@@ -297,8 +297,8 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
 // ---------------------------------------------------------------- contours
 
 const CONTOUR_STYLE = 'fill="none" stroke="#6b6b6b" stroke-width="0.7"';
-/** Through the band between the smallest nonzero p and p = 0 there is no data: contours cross it as straight dashed connectors. */
-const CONNECTOR_STYLE = CONTOUR_STYLE + ' stroke-dasharray="3 2.5"';
+/** Contours cross the no-data band (smallest nonzero p to p = 0) on their exact, curved path in the same solid line (Peter, 2026-12-31). */
+const CONNECTOR_STYLE = CONTOUR_STYLE;
 
 function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, gap: number,
   X: (a: number, b: number) => number, Y: (a: number, b: number) => number): string[] {
@@ -323,7 +323,7 @@ function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, ga
   }
   const xBottom = axis.value(axis.nonzeroMaxD); // partner along the bottom edge of the finite part (largest rank, or smallest nonzero p)
   const style = CONTOUR_STYLE;
-  const dotted = CONNECTOR_STYLE; // same colour; straight dashed connector across the no-data band (Peter, 2026-12-31)
+  const dotted = CONNECTOR_STYLE;
 
   for (let k = 1; k <= n; k++) {
     // level fixed where the contour meets the bottom edge of the finite part: at 0.1, 0.2, ..., 0.9 of its length
@@ -357,9 +357,8 @@ function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, ga
           if (!(xP >= 0)) continue;
           const dP = axis.depth(xP);
           if (dP > D) continue;
-          // inside the band the exact contour is not drawn: the connector below goes straight to where it meets p = 0
-          if (axis.kind === 'probability' && xP > 0 && dP > axis.nonzeroMaxD) continue;
-          push('solid', pt(dF, dP));
+          const inBand = axis.kind === 'probability' && xP > 0 && dP > axis.nonzeroMaxD;
+          push(inBand ? 'dots' : 'solid', pt(dF, dP));
         }
         if (axis.kind === 'probability' && a > 0) {
           // where the partner reaches p = 0 the contour runs straight across the zero zone to the axis

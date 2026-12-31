@@ -36621,7 +36621,7 @@ function allotaxonograph(m, settings) {
   return out.join("\n");
 }
 var CONTOUR_STYLE = 'fill="none" stroke="#6b6b6b" stroke-width="0.7"';
-var CONNECTOR_STYLE = CONTOUR_STYLE + ' stroke-dasharray="3 2.5"';
+var CONNECTOR_STYLE = CONTOUR_STYLE;
 function contourPaths(meas, axis, alpha, n, gap, X, Y) {
   const turb = meas.id === "rtd" || meas.id === "ptd";
   const a = alpha;
@@ -36679,8 +36679,8 @@ function contourPaths(meas, axis, alpha, n, gap, X, Y) {
           if (!(xP >= 0)) continue;
           const dP = axis.depth(xP);
           if (dP > D) continue;
-          if (axis.kind === "probability" && xP > 0 && dP > axis.nonzeroMaxD) continue;
-          push("solid", pt(dF, dP));
+          const inBand = axis.kind === "probability" && xP > 0 && dP > axis.nonzeroMaxD;
+          push(inBand ? "dots" : "solid", pt(dF, dP));
         }
         if (axis.kind === "probability" && a > 0) {
           const xF0 = zeroCrossing(meas, T, a);
