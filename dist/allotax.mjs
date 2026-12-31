@@ -36986,9 +36986,12 @@ function allotaxonograph(m, settings) {
   const P = (a, b) => `${X(a, b).toFixed(2)},${Y(a, b).toFixed(2)}`;
   const D = axis.maxD;
   const L = settings.cellLength ?? Math.max(1 / 15, D / 75), binWidth = settings.binWidth ?? Math.max(0.15, 0.03 * D);
+  const tall = settings.layout === "tall", LS = settings.listScale ?? 1.6;
+  const listTop = 20, listBottom = H - 82 + 2 * 26 + 7;
+  const WW = tall ? 1020 : W, HH = tall ? H + Math.ceil((listBottom - listTop) * LS) + 30 : H;
   const out = [];
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${esc2(S.font)}">`);
-  out.push(`<rect width="${W}" height="${H}" fill="${COLORS.bg}"/>`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WW} ${HH}" width="${WW}" height="${HH}" font-family="${esc2(S.font)}">`);
+  out.push(`<rect width="${WW}" height="${HH}" fill="${COLORS.bg}"/>`);
   const Z = axis.zeroD;
   const outline = Z === void 0 ? `${P(0, 0)} ${P(D, 0)} ${P(D, D)} ${P(0, D)}` : `${P(0, 0)} ${P(D, 0)} ${P(D, Z)} ${P(Z, Z)} ${P(Z, D)} ${P(0, D)}`;
   out.push(`<defs><clipPath id="mapclip"><polygon points="${outline}"/></clipPath></defs>`);
@@ -37107,9 +37110,14 @@ function allotaxonograph(m, settings) {
   out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30, spread ? spread.peaks : []));
   if (spread) out.push(...spreadPlot(spread, alpha, meas.param, cx + 252, top0 + 32, 228, 165));
   out.push(...countLegend(22, Math.max(H - 330, (marks.leftY ?? -Infinity) + 36), maxLog));
-  out.push(...balances(m, cx + 410, H - 82, typePlural));
-  if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === "split", H - 82 + 2 * 26 + 7));
-  else out.push(...infiniteNote(meas, alpha, m, 1275, 20, H - 82 + 2 * 26 + 7));
+  if (!tall) out.push(...balances(m, cx + 410, H - 82, typePlural));
+  if (tall) out.push(
+    `<line x1="40" y1="${H + 4}" x2="${WW - 40}" y2="${H + 4}" stroke="${COLORS.faint}" stroke-width="1"/>`,
+    `<g transform="translate(${WW / 2 - 1275 * LS},${H + 10 - listTop * LS}) scale(${LS})">`
+  );
+  if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, listTop, trunc, S.background === "split", listBottom));
+  else out.push(...infiniteNote(meas, alpha, m, 1275, listTop, listBottom));
+  if (tall) out.push("</g>");
   out.push("</svg>");
   return out.join("\n");
 }

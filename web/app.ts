@@ -130,6 +130,9 @@ function themeNow(): 'light' | 'dark' { return themeSel.value === 'system' ? (da
 function applyTheme() { document.documentElement.dataset.theme = themeNow(); }
 applyTheme();
 themeSel.addEventListener('change', () => { localStorage.setItem('allotax-theme', themeSel.value); applyTheme(); render(); });
+// phones and narrow windows: list below the map
+const phoneQuery = window.matchMedia('(max-width: 760px)');
+phoneQuery.addEventListener('change', () => render());
 darkQuery.addEventListener('change', () => { if (themeSel.value === 'system') { applyTheme(); render(); } });
 
 function render() {
@@ -144,7 +147,7 @@ function render() {
     fig.innerHTML = allotaxonograph(state.m, {
       measure: meas.id, alpha: meas.tunable ? alpha : 1, spread: spreadFor(meas.id),
       background: 'split',   // Peter 2026-12-30: grey | blue only, no choice
-      theme: themeNow(),
+      theme: themeNow(), layout: phoneQuery.matches ? 'tall' : 'wide',
       system1Name: state.names[0].replace(/^file:/, ''), system2Name: state.names[1].replace(/^file:/, ''),
       typeName: state.typeName, typeNamePlural: state.typePlural,
     });

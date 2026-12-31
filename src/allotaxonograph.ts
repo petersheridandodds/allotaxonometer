@@ -29,6 +29,9 @@ export interface Settings {
   background?: 'split' | 'blue';
   /** Figure palette: 'light' (lightcream background) or 'dark'. */
   theme?: Theme;
+  /** 'wide' (default): list beside the map; 'tall' (phones): list below the map, enlarged by listScale. */
+  layout?: 'wide' | 'tall';
+  listScale?: number;
   /** Spread tied ranks at random over their tie range, for the map only (rank-based measures). Default false. */
   randomizeTies?: boolean;
   seed?: number;
@@ -215,9 +218,13 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   // (Peter, 2026-12-31); up to 5 decades these are Matlab's defaults, 1/15 and 0.15
   const L = settings.cellLength ?? Math.max(1 / 15, D / 75), binWidth = settings.binWidth ?? Math.max(0.15, 0.03 * D);
 
+  // tall layout (phones): the map part alone (x < 1020), then the list below it, centred and enlarged
+  const tall = settings.layout === 'tall', LS = settings.listScale ?? 1.6;
+  const listTop = 20, listBottom = H - 82 + 2 * 26 + 7;
+  const WW = tall ? 1020 : W, HH = tall ? H + Math.ceil((listBottom - listTop) * LS) + 30 : H;
   const out: string[] = [];
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${esc(S.font)}">`);
-  out.push(`<rect width="${W}" height="${H}" fill="${COLORS.bg}"/>`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WW} ${HH}" width="${WW}" height="${HH}" font-family="${esc(S.font)}">`);
+  out.push(`<rect width="${WW}" height="${HH}" fill="${COLORS.bg}"/>`);
 
   // backgrounds. For probabilities the corner below both p = 0 lines holds no data and is left out.
   const Z = axis.zeroD;
@@ -354,11 +361,14 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   out.push(...countLegend(22, Math.max(H - 330, (marks.leftY ?? -Infinity) + 36), maxLog));
 
   // balances
-  out.push(...balances(m, cx + 410, H - 82, typePlural));
+  if (!tall) out.push(...balances(m, cx + 410, H - 82, typePlural));   // phones: no balance bars (Peter 2026-12-31)
 
   // ------------------------------------------------ list
-  if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === 'split', H - 82 + 2 * 26 + 7));
-  else out.push(...infiniteNote(meas, alpha, m, 1275, 20, H - 82 + 2 * 26 + 7));
+  if (tall) out.push(`<line x1="40" y1="${H + 4}" x2="${WW - 40}" y2="${H + 4}" stroke="${COLORS.faint}" stroke-width="1"/>`,
+    `<g transform="translate(${WW / 2 - 1275 * LS},${H + 10 - listTop * LS}) scale(${LS})">`);
+  if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, listTop, trunc, S.background === 'split', listBottom));
+  else out.push(...infiniteNote(meas, alpha, m, 1275, listTop, listBottom));
+  if (tall) out.push('</g>');
 
   out.push('</svg>');
   return out.join('\n');
