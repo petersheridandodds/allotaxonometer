@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below, and the papers it implements."
+title: "Allotaxonometer: allotaxonographs for rank-turbulence, probability-turbulence and other divergences"
+type: software
+authors:
+  - family-names: Dodds
+    given-names: Peter Sheridan
+version: 0.1.0
+date-released: 2026-12-31
+license: MIT
+repository-code: "https://github.com/petersheridandodds/allotaxonometer"
+url: "https://compstorylab.org/allotaxonometry/"
+keywords:
+  - allotaxonometry
+  - rank-turbulence divergence
+  - probability-turbulence divergence
+  - complex systems
+  - Zipf
+references:
+  - type: article
+    title: "Allotaxonometry and rank-turbulence divergence: a universal instrument for comparing complex systems"
+    authors:
+      - family-names: Dodds
+        given-names: Peter Sheridan
+      - name: "and others"
+    journal: "EPJ Data Science"
+    volume: 12
+    start: 37
+    year: 2023
+  - type: article
+    title: "Probability-turbulence divergence: A tunable allotaxonometric instrument for comparing heavy-tailed categorical distributions"
+    authors:
+      - family-names: Dodds
+        given-names: Peter Sheridan
+      - name: "and others"
+    journal: "PLOS Complex Systems"
+    volume: 3
+    issue: 7
+    start: e0000077
+    year: 2026
