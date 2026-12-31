@@ -151,7 +151,6 @@ function turbulencePartner(x, T, alpha, larger) {
 }
 
 // src/measures.ts
-var orderDesc2 = (w) => Uint32Array.from({ length: w.length }, (_, i) => i).sort((a, b) => w[b] - w[a]);
 var xlogy = (x, y) => x === 0 ? 0 : x * Math.log(y);
 function computeGeneric(meas, m, alpha) {
   const [x1, x2] = values(m, meas.basis);
@@ -167,7 +166,18 @@ function computeGeneric(meas, m, alpha) {
     el[i] /= norm;
     D += el[i];
   }
-  return { D, elements: el, normalization: norm, order: orderDesc2(el) };
+  const big = Float64Array.from(x1, (v, i) => Math.max(v, x2[i]));
+  const key = (k) => {
+    const t = m.types[k];
+    let h = 2166136261;
+    for (let i = 0; i < t.length; i++) {
+      h ^= t.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  };
+  const order = Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => el[b] - el[a] || big[b] - big[a] || key(a) - key(b));
+  return { D, elements: el, normalization: norm, order };
 }
 function compute(meas, m, alpha) {
   return meas.compute ? meas.compute(m, alpha) : computeGeneric(meas, m, alpha);

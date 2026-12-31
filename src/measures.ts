@@ -49,7 +49,13 @@ export function computeGeneric(meas: Measure, m: Mixed, alpha: number): Result {
   }
   let D = 0;
   for (let i = 0; i < N; i++) { el[i] /= norm; D += el[i]; }
-  return { D, elements: el, normalization: norm, order: orderDesc(el) };
+  // ties (e.g. every exclusive type at the maximum for Canberra) go to the more common type first,
+  // so both systems' exclusive types interleave instead of following file order
+  const big = Float64Array.from(x1, (v, i) => Math.max(v, x2[i]));
+  // last resort: a fixed pseudo-random key per type (hash of its name), so equal types don't follow file order
+  const key = (k: number) => { const t = m.types[k]; let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; };
+  const order = Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => el[b] - el[a] || big[b] - big[a] || key(a) - key(b));
+  return { D, elements: el, normalization: norm, order };
 }
 
 export function compute(meas: Measure, m: Mixed, alpha: number): Result {
