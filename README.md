@@ -1,5 +1,7 @@
 # allotaxonometer
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25845727.svg)](https://doi.org/10.5281/zenodo.25845727)
+
 Allotaxonographs in JavaScript: the map-and-list comparison of two complex
 systems, for rank-turbulence divergence (RTD), probability-turbulence divergence
 (PTD), the Jensen β-divergence (the β-divergence symmetrized through the
@@ -69,3 +71,21 @@ scale-equalizing paper's rule (local maxima with prominence ≥ 1/5 of the curve
     node --experimental-strip-types scripts/prepare-examples.ts <folder with the paper's corpora files>
 
 The CLI takes `--alpha star` (α∗,1), `--alpha star2`, … to draw at a peak.
+
+## Citation
+
+Dodds, P. S. (2026). Allotaxonometer: allotaxonographs for rank-turbulence, probability-turbulence and other divergences (Version v0.1.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25845727
+
+```bibtex
+@software{dodds2026allotaxonometer-allotaxonographs-for-rank-turbulence-probability-turbulence-and-other-divergences,
+  author    = {Dodds, Peter Sheridan},
+  title     = {Allotaxonometer: Allotaxonographs for Rank-Turbulence, Probability-Turbulence and Other Divergences},
+  version   = {v0.1.0},
+  date      = {2026-12-31},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.25845727},
+  url       = {https://github.com/petersheridandodds/allotaxonometer},
+}
+```
+
+Please also cite the papers the instruments come from (see `CITATION.cff`). Code under the MIT license.

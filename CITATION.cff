@@ -5,7 +5,8 @@ type: software
 authors:
   - family-names: Dodds
     given-names: Peter Sheridan
-version: 0.1.0
+version: v0.1.0
+doi: 10.5281/zenodo.25845727
 date-released: 2026-12-31
 license: MIT
 repository-code: "https://github.com/petersheridandodds/allotaxonometer"

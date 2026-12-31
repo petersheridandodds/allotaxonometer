@@ -36,6 +36,18 @@ node dist/allotax.mjs --help</pre>
 <p>Inputs have one type per line, <code>type&lt;TAB&gt;count</code> or <code>type,count</code>. Every type is kept, including those seen once.</p>
 <p>Instruments include rank-turbulence divergence, probability-turbulence divergence, and other divergences that are sums over types: Jensen-Shannon, Hellinger, the Cichocki and Amari α- and β-families, and the measures surveyed by Cha (2007), each grouped by the PTD α it ranks types like.</p>
 
+<h2>Citation</h2>
+<p>Dodds, P. S. (2026). Allotaxonometer: allotaxonographs for rank-turbulence, probability-turbulence and other divergences (Version v0.1.0) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.25845727">https://doi.org/10.5281/zenodo.25845727</a></p>
+<pre><code>@software{dodds2026allotaxonometer-allotaxonographs-for-rank-turbulence-probability-turbulence-and-other-divergences,
+  author    = {Dodds, Peter Sheridan},
+  title     = {Allotaxonometer: Allotaxonographs for Rank-Turbulence, Probability-Turbulence and Other Divergences},
+  version   = {v0.1.0},
+  date      = {2026-12-31},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.25845727},
+  url       = {https://github.com/petersheridandodds/allotaxonometer},
+}</code></pre>
+
 <h2>The original MATLAB scripts</h2>
 <p>The figures and flipbooks in the papers were made with the original scripts, written in MATLAB (version R2019b). They remain on GitLab: <a href="https://gitlab.com/compstorylab/allotaxonometer">gitlab.com/compstorylab/allotaxonometer</a>. The core script is highly configurable and makes a range of allotaxonographs as well as simple unlabeled rank-rank histograms, for rank-turbulence divergence, probability-turbulence divergence, and generalized symmetric entropy divergence, which includes Jensen-Shannon divergence as a special case. The JavaScript port follows these scripts.</p>
 </main>
