@@ -79,10 +79,20 @@ function spreadFor(id: string): SpreadCurve | false {
   return s.spread.get(id)!;
 }
 
+// loading indicator over the middle of the map, with the current figure blurred underneath
+const busy = $('busy'), busyText = $('busyText');
+function setBusy(text: string | null) {
+  if (text === null) { fig.classList.remove('loading'); busy.hidden = true; return; }
+  busyText.textContent = text; busy.hidden = false; fig.classList.add('loading');
+}
+const nextPaint = () => new Promise<void>(r => requestAnimationFrame(() => setTimeout(r, 0)));
+
 let raf = 0;
 function render() {
   cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(() => {
+  // large systems take a moment: show the indicator first, then draw
+  if (state && state.m.types.length > 200000 && busy.hidden) setBusy(`drawing ${state.m.types.length.toLocaleString()} ${state.typePlural}…`);
+  raf = requestAnimationFrame(() => setTimeout(() => {
     if (!state) return;
     const meas = measureById(measureSel.value);
     if (meas.tunable) clampAlpha();
@@ -96,7 +106,8 @@ function render() {
     status.textContent = `${state.m.types.length.toLocaleString()} types · ${Math.round(performance.now() - t0)} ms`;
     writeHash();
     if (found !== null) highlight(found);
-  });
+    setBusy(null);
+  }, 0));
 }
 
 /** Fixed pseudo-random key per type (FNV-1a hash of its name): breaks ties in cell pop-ups the same way every time. */
@@ -139,7 +150,10 @@ async function loadExamples() {
 async function loadExample() {
   const e = examples.find(x => x.id === exampleSel.value)!;
   status.textContent = `loading ${e.nTypes.toLocaleString()} ${e.types}…`;
+  setBusy(`loading ${e.title}: ${e.nTypes.toLocaleString()} ${e.types}…`);
   const [ta, tb] = await Promise.all([fetchText(`${e.id}_1`), fetchText(`${e.id}_2`)]);
+  setBusy(`counting and ranking ${e.nTypes.toLocaleString()} ${e.types}…`);
+  await nextPaint();
   load(parseSystem(ta), parseSystem(tb), e.systems, e.type, e.types, e.spread);
 }
 
@@ -268,10 +282,14 @@ drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); useFiles([...e.dataTransfer!.files]); });
 async function useFiles(fs: File[]) {
   if (fs.length !== 2) { status.textContent = 'Please give exactly two files.'; return; }
+  setBusy('reading your files…');
   const [a, b] = await Promise.all(fs.map(f => f.text()));
+  setBusy('counting, ranking and computing the variance curves…');
+  await nextPaint();
   const strip = (n: string) => n.replace(/\.(tsv|csv|txt)$/i, '');
   load(parseSystem(a), parseSystem(b), ['file:' + strip(fs[0].name), 'file:' + strip(fs[1].name)], 'type', 'types');
 }
 
 readHash();
-loadExamples().then(loadExample).catch(err => { status.textContent = String(err); });
+setBusy('loading examples…');
+loadExamples().then(loadExample).catch(err => { setBusy(null); status.textContent = String(err); });

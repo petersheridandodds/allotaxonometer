@@ -28,6 +28,13 @@
   #fig .label.hl { fill: #000 !important; }
   #fig .row.hl rect.hit { fill: #fffbe3 !important; stroke: #333; stroke-width: 1; }
   #fig .dial { cursor: ew-resize; }
+  #figWrap { position: relative; min-height: 400px; }
+  #fig.loading svg { filter: blur(3px); opacity: .55; transition: filter .2s, opacity .2s; }
+  #busy { position: absolute; left: 32.5%; top: 42%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 10px;
+          background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 8px; padding: 16px 22px; box-shadow: 0 2px 12px rgba(0,0,0,.12); font-size: 15px; color: var(--ink); max-width: 420px; text-align: center; }
+  #busy[hidden] { display: none; }
+  #busy .spin { width: 34px; height: 34px; border: 3px solid var(--pale); border-top-color: var(--blue); border-radius: 50%; animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   #drop { margin-top: 10px; padding: 14px; border: 1.5px dashed #b9b9b9; border-radius: 6px; color: var(--muted); font-size: 14px; text-align: center; }
   #drop.over { border-color: var(--blue); color: var(--blue); }
   #tip { position: fixed; pointer-events: none; background: white; border: 1px solid #bbb; border-radius: 4px; padding: 6px 9px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; max-width: 560px; z-index: 10; }
@@ -60,7 +67,7 @@
   <span id="status"></span>
 </header>
 <main>
-  <div id="fig"></div>
+  <div id="figWrap"><div id="fig"></div><div id="busy" hidden><div class="spin"></div><div id="busyText">loading…</div></div></div>
   <div id="drop">Drop two files here (or <a href="#" id="pick">choose</a>) to compare your own systems: one type per line, <code>type⇥count</code> or <code>type,count</code>.
     <input id="files" type="file" multiple accept=".tsv,.csv,.txt" hidden></div>
   <p class="note">Set α by clicking or dragging along the α scale at top left or along the variance plot, or with the ← → keys; it snaps to the scale-equalizing α∗ (blue marks) when you come near. Every type is kept. Hover a cell to list its types; click a row of the list or search a type to find it on the map. All computing happens in your browser; nothing is uploaded.</p>
