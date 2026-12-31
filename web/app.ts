@@ -22,7 +22,7 @@ const fmtAlpha = (a: number) => {
 function gcd(a: number, b: number): number { return b ? gcd(b, a % b) : Math.abs(a); }
 
 interface Example { id: string; group: string; title: string; systems: [string, string]; type: string; types: string; nTypes: number; spread: Record<string, any> }
-interface State { top40?: number; m: Mixed; names: [string, string]; typeName: string; typePlural: string; tie: Float64Array; spread: Map<string, SpreadCurve | false>; pre?: Record<string, any> }
+interface State { top40?: Set<number>; m: Mixed; names: [string, string]; typeName: string; typePlural: string; tie: Float64Array; spread: Map<string, SpreadCurve | false>; pre?: Record<string, any> }
 let state: State | null = null;
 let examples: Example[] = [];
 let alpha = 1 / 3;
@@ -193,7 +193,7 @@ function elements() {
     const meas = measureById(measureSel.value);
     const r = compute(meas, state!.m, meas.tunable ? alpha : 1);
     elCache = { key, el: r.elements };
-    state!.top40 = r.elements[r.order[Math.min(39, r.order.length - 1)]];
+    state!.top40 = new Set(r.order.slice(0, 40));
   }
   return elCache.el;
 }
@@ -206,10 +206,13 @@ fig.addEventListener('mousemove', ev => {
     // largest contributions first; equal contributions (tied ranks or counts) in a fixed random order
     ks.sort((a, b) => el[b] - el[a] || tie[a] - tie[b]);
     let share = 0; for (const k of ks) share += el[k];
-    const cut = state!.top40 ?? 0;
     const more = ks.length > 10 ? `<tr class="more"><td colspan="8">… and ${(ks.length - 10).toLocaleString()} more</td></tr>` : '';
     const total = `<tr class="total"><td colspan="7">Total contribution${ks.length > 1 ? ` (all ${ks.length.toLocaleString()})` : ''}</td><td class="num sep">${(100 * share).toPrecision(2)}%</td></tr>`;
-    const note = ks.every(k => el[k] < cut) ? `<div class="note2">None of these is in the top 40.</div>` : '';
+    const inTop = ks.filter(k => state!.top40!.has(k)), n = ks.length, kTop = inTop.length;
+    const sentence = n === 1 ? (kTop ? 'In the top 40.' : 'Not in the top 40.')
+      : n === 2 ? (kTop === 2 ? 'Both are in the top 40.' : kTop === 1 ? `${escapeHtml(state!.m.types[inTop[0]])} is in the top 40.` : 'Neither is in the top 40.')
+      : kTop === n ? 'All are in the top 40.' : kTop === 0 ? 'None is in the top 40.' : `${kTop} ${kTop === 1 ? 'is' : 'are'} in the top 40.`;
+    const note = `<div class="note2">${sentence}</div>`;
     tip.innerHTML = `<div class="cap">${ks.length.toLocaleString()} ${ks.length > 1 ? state!.typePlural : state!.typeName} in this cell${ks.length > 10 ? ', 10 shown' : ''}</div><table>${TABLE_HEAD(state!.typeName, true)}<tbody>${ks.slice(0, 10).map(k => describe(k, el)).join('')}${more}</tbody><tfoot>${total}</tfoot></table>${note}`;
     tip.style.display = 'block';
     tip.style.left = Math.min(ev.clientX + 14, innerWidth - 570) + 'px';
