@@ -244,8 +244,8 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
     const c = cells.get(key); if (c) { c.n++; c.members.push(k); } else cells.set(key, { i, j, n: 1, members: [k] });
   }
   // marks for the exclusive types only where they make D infinite (Peter, 2026-12-31)
-  const markStyle = Number.isFinite(div.D) ? 'none' : (S.exclusiveMark ?? 'brace');
-  const marks = exclusiveMarks(markStyle, m, d1, d2, axis, S.cellLength, s, X, Y);
+  const markStyle = Number.isFinite(div.D) ? 'none' : (S.exclusiveMark ?? 'patch');
+  const marks = exclusiveMarks(markStyle, infiniteFor(meas, alpha), m, d1, d2, axis, S.cellLength, s, X, Y);
   out.push(...marks.under);
   let maxCount = 1; for (const c of cells.values()) maxCount = Math.max(maxCount, c.n);
   const maxLog = Math.max(5, Math.ceil(Math.log10(maxCount)));
@@ -727,13 +727,13 @@ function infiniteNote(meas: Measure, m: Mixed, x: number, yTop: number, yBottom:
   const D = `D^{${symbolTeX(meas.symbol)}}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right)`;
   const n = (v: number) => v.toLocaleString('en-US').replace(/,/g, '{,}');
   const t = (s: string) => `\\text{${s}}`;
-  const lines: [string, number][] = [[`${D} = \\infty`, 22], [t(meas.name + ' is infinite whenever'), 17]];
-  if (inf1 && inf2) lines.push([t('one or both systems have types'), 17], [t('that do not appear in the other.'), 17]);
-  else lines.push([inf1 ? `\\Omega_{1}${t(' has types that do not appear in ')}\\Omega_{2}${t('.')}` : `\\Omega_{2}${t(' has types that do not appear in ')}\\Omega_{1}${t('.')}`, 17]);
+  const lines: [string, number][] = [[`${D} = \\infty`, 28], [t(meas.name + ' is infinite whenever'), 21]];
+  if (inf1 && inf2) lines.push([t('one or both systems have types'), 21], [t('that do not appear in the other.'), 21]);
+  else lines.push([inf1 ? `\\Omega_{1}${t(' has types that do not appear in ')}\\Omega_{2}${t('.')}` : `\\Omega_{2}${t(' has types that do not appear in ')}\\Omega_{1}${t('.')}`, 21]);
   const here = inf1 && inf2 ? `${t('Here ')}\\Omega_{1}${t(' has ' )}${n(n1)}${t(' such types and ')}\\Omega_{2}${t(' has ')}${n(n2)}${t('.')}`
     : inf1 ? `${t('Here ')}\\Omega_{1}${t(' has ')}${n(n1)}${t(' such types.')}` : `${t('Here ')}\\Omega_{2}${t(' has ')}${n(n2)}${t(' such types.')}`;
-  if (meas.asymmetric) lines.push([t('(It depends on which system comes first.)'), 15]);
-  lines.push(['', 10], [here, 17], ['', 10], [t('The map shows the finite part: types'), 15], [t('found in both systems, and their contours.'), 15]);
+  if (meas.asymmetric) lines.push([t('(It depends on which system comes first.)'), 18]);
+  lines.push(['', 12], [here, 21], ['', 12], [t('The map shows the finite part: types'), 18], [t('found in both systems, and their contours.'), 18]);
   const gap = (sz: number) => sz * 1.7;
   const hTot = lines.reduce((a, [, sz]) => a + gap(sz), 0);
   let y = (yTop + yBottom) / 2 - hTot / 2;
@@ -742,17 +742,21 @@ function infiniteNote(meas: Measure, m: Mixed, x: number, yTop: number, yBottom:
   return o;
 }
 
+/** The page y of the diamond's top point (depth 0, 0). */
+const top0Of = (Y: (a: number, b: number) => number) => Y(0, 0);
+
 /** Marks for the two lines of exclusive types (probabilities: on the p = 0 lines): a curly brace or a rounded patch
  *  just outside each line, with a short leader to "types exclusive to Ω1" (Ω2). Returns what goes under the cells
  *  (the patch) and over them (brace, leader, words). */
-function exclusiveMarks(style: 'brace' | 'patch' | 'none', m: Mixed, d1: Float64Array, d2: Float64Array, axis: AxisMap,
+function exclusiveMarks(style: 'brace' | 'patch' | 'none', which: [boolean, boolean], m: Mixed, d1: Float64Array, d2: Float64Array, axis: AxisMap,
   L: number, s: number, X: (a: number, b: number) => number, Y: (a: number, b: number) => number): { under: string[]; over: string[] } {
   const under: string[] = [], over: string[] = [];
   const Z = axis.zeroD;
   if (style === 'none' || Z === undefined) return { under, over };
   const cellOut = (Math.floor(Z / L) + 1) * L;          // outer edge of the cells on the zero line, in depth
   for (const side of [0, 1] as const) {
-    // side 0: types only in Ω1 (p2 = 0), left; side 1: only in Ω2 (p1 = 0), right
+    // side 0: types only in Ω1 (p2 = 0), left; side 1: only in Ω2 (p1 = 0), right. Only the sides that make D infinite.
+    if (!which[side]) continue;
     let lo = Infinity, hi = -Infinity;
     for (let k = 0; k < m.types.length; k++) {
       if (!m.presence[side][k] || m.presence[1 - side][k]) continue;
@@ -777,12 +781,26 @@ function exclusiveMarks(style: 'brace' | 'patch' | 'none', m: Mixed, d1: Float64
       over.push(tex(word, ex + dir * 14, yT + XMID * 14, { size: 14, anchor: side === 0 ? 'end' : 'start' }));
     };
     if (style === 'patch') {
-      const w = L * s / SQRT2 * 1.15, r = (w + 10) / 2;
+      const r = 1.5 * L * s;   // a margin of about one cell on each side of the line of cells (Peter, 2026-12-31)
       const A = side === 0 ? pt(lo + L / 2, cellOut - L / 2) : pt(hi - L / 2, cellOut - L / 2);
       const B = side === 0 ? pt(hi - L / 2, cellOut - L / 2) : pt(lo + L / 2, cellOut - L / 2);
       under.push(`<line x1="${A[0].toFixed(2)}" y1="${A[1].toFixed(2)}" x2="${B[0].toFixed(2)}" y2="${B[1].toFixed(2)}" stroke="${COLORS.mark}" stroke-width="${(2 * r).toFixed(1)}" stroke-linecap="round" stroke-opacity="0.85"/>`);
-      const low = side === 0 ? B : A;                        // the lower cap's centre; its bottom is r below
-      leader(low[0], low[1] + r);
+      // leader out to the side: level, from the patch's outer edge, across the band and the map's edge, to bold words in
+      // the margin, at a height midway between two of that edge's tick labels (in the infinite case the exclusive types
+      // have no labels of their own, so the band outside the patch is clear)
+      const dir = side === 0 ? -1 : 1;
+      const top = side === 0 ? A : B, bot = side === 0 ? B : A;          // upper and lower ends of the patch's centre line
+      const tickYs = axis.ticks.filter(t => t.d <= axis.maxD).map(t => Y(t.d, axis.maxD)).sort((p, q) => p - q);
+      let y = top[1] + 0.25 * (bot[1] - top[1]);
+      for (let i = 0; i + 1 < tickYs.length; i++) if (y >= tickYs[i] && y <= tickYs[i + 1]) { y = (tickYs[i] + tickYs[i + 1]) / 2; break; }
+      y = Math.min(Math.max(y, top[1]), bot[1]);
+      const xc = top[0] + (y - top[1]) * (bot[0] - top[0]) / (bot[1] - top[1]);   // centre line at this height
+      const x0 = xc + dir * r * SQRT2;                                           // the patch's outer edge, level with it
+      const depth = (y - top0Of(Y)) * SQRT2 / s - axis.maxD;
+      const xEdge = side === 0 ? X(depth, axis.maxD) : X(axis.maxD, depth);
+      const x1 = xEdge + dir * 14;
+      over.push(`<line x1="${x0.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${COLORS.ink}" stroke-width="1"/>`);
+      over.push(tex(`\\textbf{types exclusive to }\\boldsymbol{\\Omega}_{\\boldsymbol{${side + 1}}}`, x1 + dir * 5, y + XMID * 18, { size: 18, anchor: side === 0 ? 'end' : 'start' }));
     } else {
       const H2 = h / 2, M = runLen / 2;
       const brace = `M 0 ${gap} Q 0 ${gap + H2} ${H2} ${gap + H2} L ${M - H2} ${gap + H2} Q ${M} ${gap + H2} ${M} ${gap + h} `

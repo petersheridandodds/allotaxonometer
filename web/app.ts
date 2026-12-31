@@ -99,7 +99,7 @@ let raf = 0;
 const themeSel = document.getElementById('theme') as HTMLSelectElement;
 const markSel = document.getElementById('mark') as HTMLSelectElement;
 themeSel.value = localStorage.getItem('allotax-theme') ?? 'system';
-markSel.value = localStorage.getItem('allotax-mark') ?? 'brace';
+markSel.value = localStorage.getItem('allotax-mark') ?? 'patch';
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 function themeNow(): 'light' | 'dark' { return themeSel.value === 'system' ? (darkQuery.matches ? 'dark' : 'light') : themeSel.value as 'light' | 'dark'; }
 function applyTheme() { document.documentElement.dataset.theme = themeNow(); }
