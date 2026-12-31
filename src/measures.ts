@@ -137,6 +137,7 @@ export function computeGeneric(meas: Measure, m: Mixed, alpha: number): Result {
     if (x2[i] > 0) norm += meas.term(0, x2[i], alpha);
   }
   let D = 0;
+  const infinite = Uint8Array.from(el, v => (Number.isFinite(v) ? 0 : 1));
   if (Number.isFinite(norm)) for (let i = 0; i < N; i++) { el[i] /= norm; D += el[i]; }
   else {
     // a measure that is infinite for exclusive types: D is infinite as soon as one term is; the finite terms are shown
@@ -150,7 +151,7 @@ export function computeGeneric(meas: Measure, m: Mixed, alpha: number): Result {
   else if (!Number.isFinite(norm) && Number.isFinite(D)) { D = 0; for (let i = 0; i < N; i++) D += meas.term(x1[i], x2[i], alpha); }
   // ties (e.g. every exclusive type at the maximum for Canberra) go to the more common type first,
   // so both systems' exclusive types interleave instead of following file order
-  return { D, elements: el, normalization: norm, order: rankTypes(m, el) };
+  return { D, elements: el, normalization: norm, order: rankTypes(m, el, infinite) };
 }
 
 export function compute(meas: Measure, m: Mixed, alpha: number): Result {
@@ -163,12 +164,16 @@ export function compute(meas: Measure, m: Mixed, alpha: number): Result {
  *  are ties (floating-point noise of 1e-16 must not decide: Hellinger and PTD at α = 1/2 gave mirror-image exclusive
  *  pairs in opposite orders). Ties go to the more common type, then to a fixed pseudo-random key (hash of the name),
  *  so equal types interleave the two systems instead of following file order. */
-export function rankTypes(m: Mixed, el: ArrayLike<number>): Uint32Array {
+export function rankTypes(m: Mixed, el: ArrayLike<number>, infinite?: ArrayLike<number>): Uint32Array {
   const N = el.length, [x1, x2] = values(m, 'probability');
-  const r = Float64Array.from({ length: N }, (_, i) => (el[i] ? +el[i].toPrecision(12) : 0));
+  // infinite terms (shown as 0) are the largest contributions of all
+  const r = Float64Array.from({ length: N }, (_, i) => (infinite?.[i] ? Infinity : el[i] ? +el[i].toPrecision(12) : 0));
+  // next, how far apart the type is in the two systems (log ratio): orders the types PTD at α = 0 gives zero weight
+  // (when exclusive types exist, they take all of the weight) as every ratio-only measure does
+  const lr = Float64Array.from(x1, (v, i) => (v > 0 && x2[i] > 0 ? +Math.abs(Math.log(v / x2[i])).toPrecision(12) : Infinity));
   const big = Float64Array.from(x1, (v, i) => +Math.max(v, x2[i]).toPrecision(12));
   const key = Uint32Array.from(m.types, t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; });
-  return Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => r[b] - r[a] || big[b] - big[a] || key[a] - key[b]);
+  return Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => r[b] - r[a] || (r[a] === r[b] && r[a] !== Infinity ? lr[b] - lr[a] : 0) || big[b] - big[a] || key[a] - key[b]);
 }
 
 /** The values each axis shows: inverse ranks, or probabilities normalized to sum to 1. */
