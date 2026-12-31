@@ -40,7 +40,7 @@ let alpha = 1 / 3;
   // exact before approximate: α = x ahead of α ≈ x
   for (const [k, g] of groups) if (k.includes('≈')) { const e = groups.get(k.replace('≈', '=')); if (e) measureSel.insertBefore(e, g); }
   // a note at the top: what the burst means
-  const note = new Option('💥 Infinite when a type is in one system only', ''); note.disabled = true;
+  const note = new Option('Note: 💥 means the divergence is infinite if a type is in one system only', ''); note.disabled = true;
   measureSel.insertBefore(note, measureSel.firstChild);
   measureSel.value = 'ptd';
 }
