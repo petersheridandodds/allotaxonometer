@@ -6,7 +6,7 @@
 // Inputs: one type per line, "type<TAB or comma>count" (a header line is skipped).
 // Options:
 //   --measure <id>      rtd | ptd | jsd | hellinger | l1 | l2 | chi2 | canberra   (default ptd)
-//   --alpha <a>         e.g. 1/3, 0.75, inf          (default 1/3)
+//   --alpha <a>         e.g. 1/3, 0.75, inf, star (= alpha_{*,1}), star2, ...   (default 1/3)
 //   --sweep             flipbook: one page per alpha in 0, 1/12, ..., 2, 3, 5, inf (PDF only)
 //   --names "A|B"       system names                 (default: file names)
 //   --type <word>       type name, e.g. word         (default type)
@@ -79,8 +79,15 @@ function main() {
   const totals: [number, number] = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
   const spread = meas.tunable ? spreadCurve(meas, x1, x2, totals, 40) : false;
   const alphas = opt.sweep
-    ? [...Array.from({ length: 25 }, (_, i) => i / 12), 3, 5, Infinity].filter(a => a <= (meas.alphaRange?.[1] ?? Infinity))
-    : [parseAlpha((opt.alpha as string) ?? '1/3')];
+    ? [...Array.from({ length: 25 }, (_, i) => i / 12), 3, 5, Infinity].filter(a => a >= (meas.alphaRange?.[0] ?? 0) && a <= (meas.alphaRange?.[1] ?? Infinity))
+    : [starAlpha((opt.alpha as string) ?? '1/3')];
+  function starAlpha(s: string): number {
+    const k = /^star(\d*)$/.exec(s);
+    if (!k) return parseAlpha(s);
+    const pk = spread ? spread.peaks[(+k[1] || 1) - 1] : undefined;
+    if (!pk) throw new Error(`no scale-equalizing peak ${s} for ${meas.id}`);
+    return pk.alpha;
+  }
   const svgs = alphas.map(alpha => allotaxonograph(m, { ...base, alpha, spread }));
   if (out.endsWith('.svg')) { writeFileSync(out, svgs[0]); }
   else svgsToPdf(svgs, out, findChrome(opt.chrome as string | undefined));

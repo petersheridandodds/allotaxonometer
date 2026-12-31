@@ -2,7 +2,7 @@
 // plus list (ranked per-type contributions), rendered to standalone SVG.
 // Design follows figallotaxonometer9000.m (Matlab); see the port plan doc.
 
-import { type Mixed, snapAlpha } from './core.ts';
+import { type Mixed } from './core.ts';
 import { type Measure, type Result, measureById, compute, values, partnerOf, measureLabel, alphaPosition } from './measures.ts';
 import { type SpreadCurve, spreadCurve } from './spread.ts';
 
@@ -25,7 +25,7 @@ export interface Settings {
   font?: string;
   /** Map background: 'split' = grey for system 1, blue for system 2 (Matlab original); 'blue' = pale blue throughout. */
   background?: 'split' | 'blue';
-  /** Spread tied ranks at random over their tie range, for the map only (rank-based measures). Default true. */
+  /** Spread tied ranks at random over their tie range, for the map only (rank-based measures). Default false. */
   randomizeTies?: boolean;
   seed?: number;
 }
@@ -34,6 +34,7 @@ const SQRT2 = Math.SQRT2;
 const COLORS = {
   // map background: one pale blue across both halves (Peter, 2026-12-21); list bars keep grey vs blue
   map: '#c3e6f3', mapGrey: '#e3e3e3',       // loadcolors.m paleblue; Matlab grey for system 1
+  mapLight: '#e6f5fa', mapGreyLight: '#f2f2f2', // paler versions for the exclusive-type bands (palerblue)
   sys1: '#e3e3e3', sys2: '#c3e6f3', bar: '#c3e6f3',
   fillGrey: '#e6e6e6',                       // loadcolors.m lightgrey (0.90)
   ink: '#000000', grey: '#888888', midGrey: '#555555',
@@ -71,7 +72,8 @@ function probabilityAxis(pMax: number, pMin: number, min2zero: number): AxisMap 
   const pos = (p: number) => (p >= pMin ? Math.log10(p) : p <= 0 ? z : z + (lp - z) * (p / pMin));
   const inv = (u: number) => (u >= lp ? Math.pow(10, u) : u <= z ? 0 : pMin * (u - z) / (lp - z));
   const ticks = [];
-  for (let u = Math.floor(top * 2) / 2; u >= lp - 1e-9; u -= 0.5) ticks.push({ d: top - u, label: `10^${fmtNum(u)}` });
+  const step = top - lp > 5 ? 1 : 0.5;              // whole decades when the range is wide
+  for (let u = Math.floor(top / step) * step; u >= lp - 1e-9; u -= step) ticks.push({ d: top - u, label: `10^${fmtNum(u)}` });
   ticks.push({ d: top - z, label: '0' });
   return {
     kind: 'probability', maxD: top - bottom, nonzeroMaxD: top - lp, zeroD: top - z, ticks,
@@ -89,6 +91,7 @@ const commas = (v: number) => (Number.isInteger(v) ? v.toLocaleString('en-US') :
 function alphaLabel(alpha: number): string {
   if (alpha === Infinity) return '∞';
   const n = Math.round(alpha * 12);
+  if (Math.abs(alpha * 12 - n) > 1e-6) return String(+alpha.toFixed(2));
   const g = gcd(n, 12);
   return n === 0 ? '0' : 12 / g === 1 ? String(n / g) : `${n / g}/${12 / g}`;
 }
@@ -121,17 +124,17 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   const S = {
     typeName: 'type', cellLength: 1 / 15, binWidth: 0.15, nContours: 9, contourCenterGap: 0.1,
     min2zero: 0.75, topN: 40, maxLabelLength: 20, font: "'Latin Modern Roman', 'CMU Serif', 'Computer Modern', serif",
-    background: 'split' as 'split' | 'blue', randomizeTies: true, seed: 1,
+    background: 'split' as 'split' | 'blue', randomizeTies: false, seed: 1,
     ...settings,
   };
   const typePlural = S.typeNamePlural ?? S.typeName + 's';
-  const alpha = settings.alpha === undefined ? 1 : snapAlpha(S.alpha);
+  const alpha = settings.alpha === undefined ? 1 : S.alpha;   // callers snap (1/12 stops or a scale-equalizing peak)
   const N = m.types.length;
 
   const meas = measureById(S.measure);
   const [x1, x2] = values(m, meas.basis);
   let axis: AxisMap;
-  if (meas.basis === 'rank') axis = rankAxis(Math.max(...m.ranks[0], ...m.ranks[1]));
+  if (meas.basis === 'rank') axis = rankAxis(arrMax(m.ranks[0]) > arrMax(m.ranks[1]) ? arrMax(m.ranks[0]) : arrMax(m.ranks[1]));
   else {
     let pMax = 0, pMin = Infinity;
     for (let i = 0; i < N; i++) for (const p of [x1[i], x2[i]]) { if (p > pMax) pMax = p; if (p > 0 && p < pMin) pMin = p; }
@@ -167,6 +170,13 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
     out.push(`<polygon points="${outline}" fill="${COLORS.map}"/>`);
     out.push(`<polygon points="${P(0, 0)} ${P(D, D)} ${P(0, D)}" fill="${COLORS.mapGrey}" clip-path="url(#mapclip)"/>`);
   } else out.push(`<polygon points="${outline}" fill="${COLORS.map}"/>`);
+  if (Z !== undefined) {
+    // bands of exclusive types (one value below the smallest nonzero p) in paler colours, as in the Matlab figures
+    const z = axis.nonzeroMaxD;
+    const left = S.background === 'split' ? COLORS.mapGreyLight : COLORS.mapLight;
+    out.push(`<polygon points="${P(0, z)} ${P(0, D)} ${P(Z, D)} ${P(Z, Z)} ${P(z, z)}" fill="${left}"/>`);
+    out.push(`<polygon points="${P(z, 0)} ${P(D, 0)} ${P(D, Z)} ${P(Z, Z)} ${P(z, z)}" fill="${COLORS.mapLight}"/>`);
+  }
 
   // grid: dotted lines of constant depth at each tick
   out.push('<g clip-path="url(#mapclip)">');
@@ -181,7 +191,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   out.push('<g clip-path="url(#mapclip)">', ...contourPaths(meas, axis, alpha, S.nContours, S.contourCenterGap, X, Y), '</g>');
 
   // center line
-  const cEnd = Z ?? D;
+  const cEnd = Z === undefined ? D : axis.nonzeroMaxD;   // the centre line stops where the exclusive bands begin
   out.push(`<line x1="${X(0, 0)}" y1="${Y(0, 0)}" x2="${X(cEnd, cEnd)}" y2="${Y(cEnd, cEnd)}" stroke="#333" stroke-width="0.6"/>`);
 
   // ------------------------------------------------ histogram cells (squares in log space, drawn as diamonds)
@@ -204,7 +214,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   // ------------------------------------------------ labels along the diamond (Matlab: max contribution per rotated bin, each side)
   const el = div.elements;
   const yrot = (k: number) => (d1[k] + d2[k]) / SQRT2;
-  const maxEl = Math.max(...el);
+  const maxEl = arrMax(el);
   const bins = new Map<number, { left: number; right: number }>();
   for (let k = 0; k < N; k++) {
     if (el[k] <= 0) continue;
@@ -242,7 +252,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   out.push(`<text x="${cx + 14}" y="${top0 - 14}" font-size="19" text-anchor="start">Ω<tspan dy="5" font-size="13">2</tspan><tspan dy="-5">: ${esc(S.system2Name)}</tspan></text>`);
 
   // instrument, alpha dial, divergence
-  out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30));
+  out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30, spread ? spread.peaks : []));
 
   // spread plot (top right of the diamond, where the Matlab had its contour inset)
   if (spread) out.push(...spreadPlot(spread, alpha, meas.alphaRange?.[1] ?? Infinity, cx + 175, top0 + 46, 300, 120));
@@ -265,8 +275,25 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
 function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, gap: number,
   X: (a: number, b: number) => number, Y: (a: number, b: number) => number): string[] {
   const turb = meas.id === 'rtd' || meas.id === 'ptd';
-  const a = turb && alpha === 0 && axis.kind === 'probability' ? 1e-5 : alpha; // Matlab: PTD alpha = 0 drawn as 1e-5
+  const a = alpha;
   const D = axis.maxD, out: string[] = [];
+  if (meas.ratioOnly || (turb && alpha === 0)) {
+    // contours x1/x2 = const: straight lines parallel to the centre line (vertical on the page), spaced so they
+    // split the nonzero part of each bottom axis into n + 1 equal pieces. For probabilities each then runs
+    // straight to the corner where both values are 0 (as in the PTD paper's alpha = 0 figures).
+    const style = 'fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="0.6"';
+    const z = axis.nonzeroMaxD, Z = axis.zeroD;
+    for (let k = 1; k <= n; k++) {
+      const c = (k / (n + 1)) * z;
+      for (const side of [0, 1]) {
+        const pt = (u: number, v: number) => (side === 0 ? `${X(u, v).toFixed(2)},${Y(u, v).toFixed(2)}` : `${X(v, u).toFixed(2)},${Y(v, u).toFixed(2)}`);
+        const pts = [pt(0, c), pt(z - c, z)];
+        if (Z !== undefined) pts.push(pt(Z, Z));
+        out.push(`<polyline points="${pts.join(' ')}" ${style}/>`);
+      }
+    }
+    return out;
+  }
   const xBottom = axis.value(D); // other system's value along the bottom axis (rank max, or p = 0)
   const style = 'fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="0.6"';
   const dotted = 'fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="0.8" stroke-dasharray="1 3"';
@@ -353,7 +380,13 @@ function formulaSvg(src: string, v: string): string {
 const ALPHA_MARKS = [0, 1 / 4, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 5, Infinity];
 export const DIAL = { width: 300 };
 
-function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, y: number): string[] {
+const PEAK_COLOR = '#2b67c6';
+/** 'α∗' for a single peak, 'α∗,k' when there are several (the paper's notation), as SVG tspans. */
+function starName(k: number, n: number, size: number): string {
+  return `α<tspan font-size="${size}" dy="${size * 0.35}">∗${n > 1 ? ',' + (k + 1) : ''}</tspan><tspan dy="${-size * 0.35}">\u200b</tspan>`;
+}
+
+function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, y: number, peaks: { alpha: number }[]): string[] {
   const o: string[] = [];
   const a = alphaLabel(alpha);
   o.push(`<text x="${x}" y="${y}" font-size="16" fill="${COLORS.grey}">Instrument: <tspan font-weight="bold">${esc(meas.name)}</tspan>${esc(measureLabel(meas, alphaLabel).slice(meas.name.length))}</text>`);
@@ -363,14 +396,22 @@ function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, 
     const xp = (v: number) => x + (alphaPosition(v) / tMax) * w;
     o.push(`<g class="dial" data-role="dial" data-x0="${x}" data-w="${w}" data-tmax="${tMax}" data-y="${yy}">`);
     o.push(`<rect class="dial-hit" x="${x - 10}" y="${yy - 40}" width="${w + 20}" height="66" fill="transparent"/>`);
-    o.push(`<line x1="${x}" y1="${yy}" x2="${x + w}" y2="${yy}" stroke="#333" stroke-width="0.8"/>`);
+    const bot = meas.alphaRange?.[0] ?? 0;
+    o.push(`<line x1="${xp(bot)}" y1="${yy}" x2="${x + w}" y2="${yy}" stroke="#333" stroke-width="0.8"/>`);
+    if (bot > 0) o.push(`<line x1="${x}" y1="${yy}" x2="${xp(bot)}" y2="${yy}" stroke="#bbb" stroke-width="0.8" stroke-dasharray="2 2"/>`);
     for (const v of ALPHA_MARKS.filter(v => v <= top)) {
       o.push(`<line x1="${xp(v)}" y1="${yy - 4}" x2="${xp(v)}" y2="${yy + 4}" stroke="#333" stroke-width="0.8"/>`);
       o.push(`<text x="${xp(v)}" y="${yy + 20}" font-size="12" text-anchor="middle">${alphaLabel(v)}</text>`);
     }
+    peaks.forEach((pk, k) => {
+      const px = xp(pk.alpha);
+      o.push(`<path d="M ${px - 4.5} ${yy + 33} L ${px + 4.5} ${yy + 33} L ${px} ${yy + 26} Z" fill="${PEAK_COLOR}"/>`);
+      o.push(`<text x="${px}" y="${yy + 47}" font-size="12" text-anchor="middle" fill="${PEAK_COLOR}">${starName(k, peaks.length, 9)}</text>`);
+    });
     const ax = xp(Math.min(alpha, top));
+    const at = peaks.findIndex(pk => Math.abs(pk.alpha - alpha) < 1e-9);
     o.push(`<path d="M ${ax - 6} ${yy - 14} L ${ax + 6} ${yy - 14} L ${ax} ${yy - 5} Z" fill="#000"/>`);
-    o.push(`<text x="${ax}" y="${yy - 19}" font-size="15" text-anchor="middle">α=${a}</text>`);
+    o.push(`<text x="${ax}" y="${yy - 19}" font-size="15" text-anchor="middle">α=${at >= 0 ? starName(at, peaks.length, 11) + '=' : ''}${a}</text>`);
     o.push('</g>');
   }
   const v = meas.basis === 'rank' ? 'r' : 'p';
@@ -402,6 +443,10 @@ function spreadPlot(sp: SpreadCurve, alpha: number, top: number, x: number, y: n
     o.push(`<text x="${px(t)}" y="${y + h + 16}" font-size="11" text-anchor="middle">${alphaLabel(t)}</text>`);
   }
   for (const t of [0, yMax / 2, yMax]) o.push(`<text x="${x - 4}" y="${py(t) + 4}" font-size="10" text-anchor="end">${+t.toPrecision(2)}</text>`);
+  sp.peaks.forEach((pk, k) => {
+    o.push(`<circle cx="${px(pk.alpha)}" cy="${py(pk.variance)}" r="3" fill="${PEAK_COLOR}"/>`);
+    o.push(`<text x="${px(pk.alpha) + 5}" y="${py(pk.variance) - 5}" font-size="12" fill="${PEAK_COLOR}">${starName(k, sp.peaks.length, 9)}</text>`);
+  });
   const cur = alpha === Infinity ? sp.varianceInfinity : interp(sp.alphas, sp.variance, alpha);
   if (alpha <= top) {
     o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="#000" stroke-width="0.8" stroke-opacity="0.6"/>`);
@@ -529,3 +574,6 @@ function spreadTies(ranks: ArrayLike<number>, counts: ArrayLike<number>, seed: n
   }
   return out;
 }
+
+/** Max of a long array (spread syntax overflows the stack past ~10^5 elements). */
+function arrMax(a: ArrayLike<number>): number { let m = -Infinity; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m; }

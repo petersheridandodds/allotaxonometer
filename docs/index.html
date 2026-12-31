@@ -40,14 +40,8 @@
 <body>
 <header>
   <h1>Allotaxonometer</h1>
-  <label>Example <select id="example">
-    <option value="boys-1968|boys-2018">Boy names: 1968 vs 2018</option>
-    <option value="boys-1998|boys-2018">Boy names: 1998 vs 2018</option>
-    <option value="girls-1968|girls-2018">Girl names: 1968 vs 2018</option>
-    <option value="girls-1998|girls-2018">Girl names: 1998 vs 2018</option>
-  </select></label>
+  <label>Example <select id="example"></select></label>
   <label>Instrument <select id="measure"></select></label>
-  <label id="alphaWrap" hidden>α <input id="alpha" type="range" min="0" step="1"><span id="alphaOut"></span></label>
   <label>Background <select id="background"><option value="split">grey | blue</option><option value="blue">blue</option></select></label>
   <label>Find <input id="find" type="search" placeholder="type name" list="types" size="14"></label>
   <datalist id="types"></datalist>
@@ -60,7 +54,7 @@
   <div id="fig"></div>
   <div id="drop">Drop two files here (or <a href="#" id="pick">choose</a>) to compare your own systems: one type per line, <code>type⇥count</code> or <code>type,count</code>.
     <input id="files" type="file" multiple accept=".tsv,.csv,.txt" hidden></div>
-  <p class="note">Set α by clicking or dragging along the α scale at top left or along the variance plot (or use the ← → keys). Every type is kept. Hover a cell to list its types; click a row of the list or search a type to find it on the map. All computing happens in your browser; nothing is uploaded.</p>
+  <p class="note">Set α by clicking or dragging along the α scale at top left or along the variance plot, or with the ← → keys; it snaps to the scale-equalizing α∗ (blue marks) when you come near. Every type is kept. Hover a cell to list its types; click a row of the list or search a type to find it on the map. All computing happens in your browser; nothing is uploaded.</p>
 </main>
 <div id="tip"></div>
 <script type="module" src="app.js"></script>

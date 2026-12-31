@@ -45,3 +45,14 @@ contours, the list and the spread plot follow automatically.
 
 The original Matlab (gitlab.com/compstorylab/allotaxonometer,
 `figallotaxonometer9000.m`) is the specification.
+
+## Examples for the web page
+
+`docs/data/` holds the examples (gzipped `type<TAB>count` files) and `examples.json`, which carries each
+example's precomputed α-scale variance curves (top 40) and their peaks α∗,k, found with the PTD
+scale-equalizing paper's rule (local maxima with prominence ≥ 1/5 of the curve's maximum, on the grid
+0.02, 0.04, …, 3). Rebuild them with
+
+    node --experimental-strip-types scripts/prepare-examples.ts <folder with the paper's corpora files>
+
+The CLI takes `--alpha star` (α∗,1), `--alpha star2`, … to draw at a peak.

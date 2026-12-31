@@ -18,6 +18,9 @@ export interface Measure {
   /** For fixed measures: the PTD alpha they behave like near the diagonal (Cha 2007 classification). */
   effectiveAlpha?: number;
   alphaRange?: [number, number];
+  /** The term depends only on the ratio x1/x2 (at every alpha, or at alpha = 0 for RTD/PTD): contours are the
+   *  lines x1/x2 = const, vertical on the page. */
+  ratioOnly?: boolean;
   /** Per-type term for values x1, x2 (>= 0). Must be 0 when x1 == x2 and grow as they separate. */
   term(x1: number, x2: number, alpha: number): number;
   /** Optional closed-form contour partner (see contours.ts); otherwise solved numerically. */
@@ -63,14 +66,41 @@ export function values(m: Mixed, basis: Basis): [Float64Array, Float64Array] {
 const TURB_FORMULA = (a: string) =>
   a === '∞' ? 'max(v1, v2)' : a === '0' ? '|ln(v1 / v2)|' : `|v1^{${a}} − v2^{${a}}|^{1/(${a}+1)}`;
 
+// Order: tunable first, then by effective alpha (0, 1/2, 1); the web page groups them by alpha.
+// Cha (2007) measures not listed are one of these in disguise (same per-type ordering), not separable
+// (max, min, cosine), or infinite for types found in only one system (KL, Jeffreys, Pearson/Neyman chi2, ...).
 export const MEASURES: Measure[] = [
   {
     id: 'rtd', name: 'Rank-Turbulence Divergence', symbol: 'R', basis: 'rank', tunable: true, alphaRange: [0, Infinity],
     term: turbulenceTerm, partner: turbulencePartner, compute: rtd, formula: TURB_FORMULA,
-  },
-  {
+  },  {
     id: 'ptd', name: 'Probability-Turbulence Divergence', symbol: 'P', basis: 'probability', tunable: true, alphaRange: [0, Infinity],
     term: turbulenceTerm, partner: turbulencePartner, compute: ptd, formula: TURB_FORMULA,
+  },  {
+    id: 'beta', name: 'Symmetric β-Divergence', symbol: 'β', basis: 'probability', tunable: true,
+    // beta = 2 alpha; finite for exclusive types only when beta > 1, i.e. alpha > 1/2 (open at 1/2)
+    alphaRange: [0.5 + 1e-9, 10],
+    term: (p, q, a) => { const b = 2 * a; return p === q ? 0 : ((p - q) * (Math.pow(p, b - 1) - Math.pow(q, b - 1))) / (b - 1); },
+    formula: a => `(v1 − v2)(v1^{2·${a}−1} − v2^{2·${a}−1})`,
+    note: 'β = 2α. Defined here only for α > 1/2: for β ≤ 1 an exclusive type contributes an infinite amount.',
+  },
+  {
+    id: 'canberra', ratioOnly: true, name: 'Canberra Distance', symbol: 'C', basis: 'probability', tunable: false, effectiveAlpha: 0,
+    term: (p, q) => (p + q === 0 ? 0 : Math.abs(p - q) / (p + q)),
+    partner: (x, T, _a, larger) => (T >= 1 ? (larger ? 0 : NaN) : larger ? x * (1 - T) / (1 + T) : x * (1 + T) / (1 - T)),
+    formula: () => '|v1 − v2| / (v1 + v2)',
+    note: 'Every exclusive type contributes the maximum, 1.',
+  },  {
+    id: 'wavehedges', ratioOnly: true, name: 'Wave Hedges Distance', symbol: 'W', basis: 'probability', tunable: false, effectiveAlpha: 0,
+    term: (p, q) => (p === q ? 0 : Math.abs(p - q) / Math.max(p, q)),
+    formula: () => '|v1 − v2| / max(v1, v2)',
+    note: 'Every exclusive type contributes the maximum, 1.',
+  },
+  {
+    id: 'clark', ratioOnly: true, name: 'Clark Distance (squared; Cha "Divergence")', symbol: 'Cl', basis: 'probability', tunable: false, effectiveAlpha: 0,
+    term: (p, q) => (p + q === 0 ? 0 : ((p - q) / (p + q)) ** 2),
+    formula: () => '(v1 − v2)^{2} / (v1 + v2)^{2}',
+    note: 'Every exclusive type contributes the maximum, 1.',
   },
   {
     id: 'jsd', name: 'Jensen-Shannon Divergence', symbol: 'JS', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
@@ -82,36 +112,40 @@ export const MEASURES: Measure[] = [
       return v > 0 ? v : 0;
     },
     formula: () => 'v1 ln(v1/m) + v2 ln(v2/m),  m = (v1+v2)/2',
-  },
-  {
+  },  {
     id: 'hellinger', name: 'Hellinger Distance (squared)', symbol: 'H', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (Math.sqrt(p) - Math.sqrt(q)) ** 2,
     partner: (x, T, _a, larger) => { const r = larger ? Math.sqrt(x) - Math.sqrt(T) : Math.sqrt(x) + Math.sqrt(T); return r < 0 ? NaN : r * r; },
     formula: () => '(√v1 − √v2)^{2}',
+  },  {
+    id: 'chi2', name: 'Triangular χ² Divergence', symbol: 'χ²', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q)),
+    formula: () => '(v1 − v2)^{2} / (v1 + v2)',
+  },  {
+    id: 'maxchi2', name: 'Vicissitude χ² (max-normalized)', symbol: 'V', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p === q ? 0 : (p - q) ** 2 / Math.max(p, q)),
+    formula: () => '(v1 − v2)^{2} / max(v1, v2)',
   },
   {
     id: 'l1', name: 'L1 Distance (total variation)', symbol: 'L1', basis: 'probability', tunable: false, effectiveAlpha: 1,
     term: (p, q) => Math.abs(p - q),
     partner: (x, T, _a, larger) => { const r = larger ? x - T : x + T; return r < 0 ? NaN : r; },
     formula: () => '|v1 − v2|',
-  },
-  {
+  },  {
     id: 'l2', name: 'Squared Euclidean Distance', symbol: 'L2', basis: 'probability', tunable: false, effectiveAlpha: 1,
     term: (p, q) => (p - q) ** 2,
     partner: (x, T, _a, larger) => { const r = larger ? x - Math.sqrt(T) : x + Math.sqrt(T); return r < 0 ? NaN : r; },
     formula: () => '(v1 − v2)^{2}',
+  },  {
+    id: 'l3', name: 'Minkowski L3 Distance (cubed)', symbol: 'L3', basis: 'probability', tunable: false, effectiveAlpha: 1,
+    term: (p, q) => Math.abs(p - q) ** 3,
+    partner: (x, T, _a, larger) => { const r = larger ? x - Math.cbrt(T) : x + Math.cbrt(T); return r < 0 ? NaN : r; },
+    formula: () => '|v1 − v2|^{3}',
   },
   {
-    id: 'chi2', name: 'Triangular χ² Divergence', symbol: 'χ²', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
-    term: (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q)),
-    formula: () => '(v1 − v2)^{2} / (v1 + v2)',
-  },
-  {
-    id: 'canberra', name: 'Canberra Distance', symbol: 'C', basis: 'probability', tunable: false, effectiveAlpha: 0,
-    term: (p, q) => (p + q === 0 ? 0 : Math.abs(p - q) / (p + q)),
-    partner: (x, T, _a, larger) => (T >= 1 ? (larger ? 0 : NaN) : larger ? x * (1 - T) / (1 + T) : x * (1 + T) / (1 - T)),
-    formula: () => '|v1 − v2| / (v1 + v2)',
-    note: 'Every exclusive type contributes the maximum, 1.',
+    id: 'lorentzian', name: 'Lorentzian Distance', symbol: 'Lo', basis: 'probability', tunable: false, effectiveAlpha: 1,
+    term: (p, q) => Math.log1p(Math.abs(p - q)),
+    formula: () => 'ln(1 + |v1 − v2|)',
   },
 ];
 
