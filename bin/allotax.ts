@@ -11,6 +11,8 @@
 //   --sweep             flipbook: one page per dial stop (PDF only)
 //   --names "A|B"       system names                 (default: file names)
 //   --type <word>       type name, e.g. word         (default type)
+//   --theme <t>         light (cream) or dark          (default light)
+//   --mark <m>          exclusive types: brace, patch or none (default brace)
 //   -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)
 //   --chrome <path>     browser used to print PDFs   (default: found automatically)
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -62,7 +64,7 @@ export function svgsToPdf(svgs: string[], out: string, chrome: string) {
   rmSync(dir, { recursive: true, force: true });
 }
 
-const USAGE = "allotax: allotaxonographs from the command line.\n\n  allotax <system1> <system2> [options]\n\nInputs: one type per line, \"type<TAB or comma>count\" (a header line is skipped).\nOptions:\n  --measure <id>      an id from the list below            (default ptd)\n  --alpha <a>         the instrument's parameter (alpha, or beta for beta): e.g. 1/3, 0.75, inf,\n                      star (= alpha_{*,1}), star2, ...   (default 1/3 for RTD/PTD, 1 for beta, 0 for alpha2)\n  --sweep             flipbook: one page per dial stop (PDF only)\n  --names \"A|B\"       system names                 (default: file names)\n  --type <word>       type name, e.g. word         (default type)\n  -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)\n  --chrome <path>     browser used to print PDFs   (default: found automatically)";
+const USAGE = "allotax: allotaxonographs from the command line.\n\n  allotax <system1> <system2> [options]\n\nInputs: one type per line, \"type<TAB or comma>count\" (a header line is skipped).\nOptions:\n  --measure <id>      an id from the list below            (default ptd)\n  --alpha <a>         the instrument's parameter (alpha, or beta for beta): e.g. 1/3, 0.75, inf,\n                      star (= alpha_{*,1}), star2, ...   (default 1/3 for RTD/PTD, 1 for beta, 0 for alpha2)\n  --sweep             flipbook: one page per dial stop (PDF only)\n  --names \"A|B\"       system names                 (default: file names)\n  --type <word>       type name, e.g. word         (default type)\n  --theme <t>         light (cream) or dark          (default light)\n  --mark <m>          exclusive types: brace, patch or none (default brace)\n  -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)\n  --chrome <path>     browser used to print PDFs   (default: found automatically)";
 
 function main() {
   const { pos, opt } = parseArgs(process.argv.slice(2));
@@ -76,7 +78,8 @@ function main() {
   const meas = measureById((opt.measure as string) ?? 'ptd');
   const out = (opt.out as string) ?? 'allotaxonograph.pdf';
   const m = combine(readSystem(f1), readSystem(f2));
-  const base = { measure: meas.id, system1Name: names[0], system2Name: names[1], typeName: (opt.type as string) ?? 'type' };
+  const base = { measure: meas.id, system1Name: names[0], system2Name: names[1], typeName: (opt.type as string) ?? 'type',
+    theme: (opt.theme as 'light' | 'dark') ?? 'light', exclusiveMark: (opt.mark as 'brace' | 'patch' | 'none') ?? 'brace' };
   // spread curve once (it does not depend on the current alpha)
   const [x1, x2] = values(m, meas.basis);
   const totals: [number, number] = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];

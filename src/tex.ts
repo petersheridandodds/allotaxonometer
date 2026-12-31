@@ -63,13 +63,17 @@ export function tex(src: string, x: number, y: number, o: TexOptions = {}): stri
   const top = o.valign === 'middle' ? y - h / 2 : y - base;
   const plain = esc(o.plain ?? texToPlain(src));
   const tr = o.rotate ? ` transform="rotate(${o.rotate} ${x.toFixed(2)} ${y.toFixed(2)})"` : '';
-  return `<g${o.attrs ? ' ' + o.attrs : ''} color="${o.color ?? '#000'}"${tr}>`
+  return `<g${o.attrs ? ' ' + o.attrs : ''} color="${o.color ?? DEFAULT_COLOR}"${tr}>`
     + `<svg x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" viewBox="${r.viewBox}" overflow="visible">${r.inner}</svg>`
     + (plain ? `<text x="${left.toFixed(2)}" y="${(top + base).toFixed(2)}" font-size="${size}" textLength="${w.toFixed(2)}" lengthAdjust="spacingAndGlyphs" fill="#000" fill-opacity="0.004">${plain}</text>` : '')
     + '</g>';
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+let DEFAULT_COLOR = '#000';
+/** Colour for text with none of its own (the figure's ink: black, or light grey in dark mode). */
+export function setTexColor(c: string) { DEFAULT_COLOR = c; }
 
 /** Escape arbitrary text (a type's name, a system's name) for use inside \text{...}. */
 export function textEscape(s: string): string {

@@ -6,38 +6,40 @@
 <title>Allotaxonometer</title>
 <meta name="claude:search" content="Interactive allotaxonometer comparing two systems of types, such as baby names in two years. Shows a diamond-shaped rank-rank or probability-probability histogram with contour lines, a ranked list of the types that contribute most to the divergence, and a spread plot against the tuning parameter alpha. Choose an instrument such as rank-turbulence or probability-turbulence divergence, slide alpha, hover cells and search types.">
 <style>
-  :root { --ink: #1b1b1b; --muted: #6b6b6b; --line: #d9d9d9; --blue: #2b67c6; --pale: #c3e6f3; }
+  :root { --ink: #1b1b1b; --muted: #6b6b6b; --line: #d9d9d9; --blue: #2b67c6; --pale: #c3e6f3; --bg: #f6f6ee; --panel: #ffffff; --fig: #fffff5; --shadow: rgba(0,0,0,.12); }
+  :root[data-theme=dark] { --ink: #ececec; --muted: #a0a0a0; --line: #3c3c3c; --blue: #6aa8ff; --pale: #2f6f88; --bg: #0f1011; --panel: #1d1e20; --fig: #17181a; --shadow: rgba(0,0,0,.5); color-scheme: dark; }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: 'Latin Modern Roman', 'CMU Serif', Georgia, serif; color: var(--ink); background: #fafafa; }
-  header { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; padding: 12px 20px; background: white; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  body { margin: 0; font-family: 'Latin Modern Roman', 'CMU Serif', Georgia, serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
   header h1 { font-size: 20px; margin: 0 8px 0 0; font-weight: normal; letter-spacing: .02em; }
   label { font-size: 14px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-  select, input[type=text], input[type=search] { font: inherit; font-size: 14px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: white; }
+  select, input[type=text], input[type=search] { font: inherit; font-size: 14px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
   input[type=range] { width: 260px; accent-color: var(--blue); }
   #alphaOut { min-width: 3.5em; font-size: 16px; color: var(--ink); font-style: italic; }
-  button { font: inherit; font-size: 14px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 4px; background: white; cursor: pointer; }
+  button { font: inherit; font-size: 14px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer; }
   button:hover { border-color: var(--blue); }
   main { padding: 14px 20px 40px; }
-  #fig { background: white; border: 1px solid var(--line); border-radius: 6px; overflow: auto; }
+  #fig { background: var(--fig); border: 1px solid var(--line); border-radius: 6px; overflow: auto; }
   #fig svg { display: block; width: 100%; height: auto; max-width: 1540px; }
   #fig .cell:hover { stroke: #000 !important; stroke-width: 1.6; }
   #fig .row { cursor: pointer; }
   #fig .row:hover rect:first-child { fill: rgba(43,103,198,.08) !important; }
   #fig .cell.hl { stroke: #000 !important; stroke-width: 2.6 !important; }
   #fig .hlbox { fill: #fffbe3; stroke: #333; stroke-width: 1; }
-  #fig .label.hl { color: #000 !important; }
+  :root[data-theme=dark] #fig .hlbox { fill: #4a3f17; stroke: #ddd; }
+  #fig .label.hl { color: var(--ink) !important; }
   #fig .row.hl rect.hit { fill: #fffbe3 !important; stroke: #333; stroke-width: 1; }
   #fig .dial { cursor: ew-resize; }
   #figWrap { position: relative; min-height: 400px; }
   #fig.loading svg { filter: blur(3px); opacity: .55; transition: filter .2s, opacity .2s; }
   #busy { position: absolute; left: 32.5%; top: 42%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 10px;
-          background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 8px; padding: 16px 22px; box-shadow: 0 2px 12px rgba(0,0,0,.12); font-size: 15px; color: var(--ink); max-width: 420px; text-align: center; }
+          background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 22px; box-shadow: 0 2px 12px rgba(0,0,0,.12); font-size: 15px; color: var(--ink); max-width: 420px; text-align: center; }
   #busy[hidden] { display: none; }
   #busy .spin { width: 34px; height: 34px; border: 3px solid var(--pale); border-top-color: var(--blue); border-radius: 50%; animation: spin .9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   #drop { margin-top: 10px; padding: 14px; border: 1.5px dashed #b9b9b9; border-radius: 6px; color: var(--muted); font-size: 14px; text-align: center; }
   #drop.over { border-color: var(--blue); color: var(--blue); }
-  #tip { position: fixed; pointer-events: none; background: white; border: 1px solid #bbb; border-radius: 4px; padding: 6px 9px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; max-width: 560px; z-index: 10; }
+  #tip { position: fixed; pointer-events: none; background: var(--panel); border: 1px solid #bbb; border-radius: 4px; padding: 6px 9px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; max-width: 560px; z-index: 10; }
   #tip table, table.found { border-collapse: collapse; font-size: 13px; }
   #tip th, table.found th { font-weight: normal; color: var(--muted); text-align: center; border-bottom: 1px solid #999; padding: 1px 4px 2px; white-space: nowrap; }
   #tip th.name, table.found th.name { text-align: left; }
@@ -64,6 +66,8 @@
   <label>Instrument <select id="measure"></select></label>
   <label>Find <input id="find" type="search" placeholder="type name" list="types" size="14"></label>
   <datalist id="types"></datalist>
+  <label>Exclusive types <select id="mark"><option value="brace">brace</option><option value="patch">patch</option><option value="none">none</option></select></label>
+  <label>Theme <select id="theme"><option value="system">system</option><option value="light">light</option><option value="dark">dark</option></select></label>
   <button id="svgBtn">Download SVG</button>
   <button id="copyBtn">Copy SVG</button>
   <button id="printBtn">Print / PDF</button>

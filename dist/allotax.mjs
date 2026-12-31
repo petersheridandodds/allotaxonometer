@@ -36471,9 +36471,13 @@ function tex(src, x, y, o = {}) {
   const top = o.valign === "middle" ? y - h / 2 : y - base;
   const plain = esc(o.plain ?? texToPlain(src));
   const tr = o.rotate ? ` transform="rotate(${o.rotate} ${x.toFixed(2)} ${y.toFixed(2)})"` : "";
-  return `<g${o.attrs ? " " + o.attrs : ""} color="${o.color ?? "#000"}"${tr}><svg x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" viewBox="${r.viewBox}" overflow="visible">${r.inner}</svg>` + (plain ? `<text x="${left.toFixed(2)}" y="${(top + base).toFixed(2)}" font-size="${size}" textLength="${w.toFixed(2)}" lengthAdjust="spacingAndGlyphs" fill="#000" fill-opacity="0.004">${plain}</text>` : "") + "</g>";
+  return `<g${o.attrs ? " " + o.attrs : ""} color="${o.color ?? DEFAULT_COLOR}"${tr}><svg x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" viewBox="${r.viewBox}" overflow="visible">${r.inner}</svg>` + (plain ? `<text x="${left.toFixed(2)}" y="${(top + base).toFixed(2)}" font-size="${size}" textLength="${w.toFixed(2)}" lengthAdjust="spacingAndGlyphs" fill="#000" fill-opacity="0.004">${plain}</text>` : "") + "</g>";
 }
 var esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+var DEFAULT_COLOR = "#000";
+function setTexColor(c) {
+  DEFAULT_COLOR = c;
+}
 function textEscape(s) {
   return s.replace(/[\\{}$]/g, (c) => ({
     "\\": "\\backslash ",
@@ -36545,23 +36549,66 @@ function texToPlain(t) {
 
 // src/allotaxonograph.ts
 var SQRT2 = Math.SQRT2;
-var COLORS = {
-  // map background: one pale blue across both halves (Peter, 2026-12-21); list bars keep grey vs blue
-  map: "#c3e6f3",
-  mapGrey: "#e3e3e3",
-  // loadcolors.m paleblue; Matlab grey for system 1
-  mapLight: "#e6f5fa",
-  mapGreyLight: "#f2f2f2",
-  // paler versions for the exclusive-type bands (palerblue)
-  sys1: "#e3e3e3",
-  sys2: "#c3e6f3",
-  bar: "#c3e6f3",
-  fillGrey: "#e6e6e6",
-  // loadcolors.m lightgrey (0.90)
-  ink: "#000000",
-  grey: "#888888",
-  midGrey: "#555555"
+var THEMES = {
+  light: {
+    // map background: grey | blue split; list bars grey vs blue
+    map: "#c3e6f3",
+    mapGrey: "#e3e3e3",
+    // loadcolors.m paleblue; Matlab grey for system 1
+    mapLight: "#e6f5fa",
+    mapGreyLight: "#f2f2f2",
+    // paler versions for the exclusive-type bands (palerblue)
+    sys1: "#e3e3e3",
+    sys2: "#c3e6f3",
+    bar: "#c3e6f3",
+    fillGrey: "#e6e6e6",
+    // loadcolors.m lightgrey (0.90)
+    ink: "#000000",
+    grey: "#888888",
+    midGrey: "#555555",
+    bg: "#fffff5",
+    panel: "#fffff5",
+    axis: "#333333",
+    outline: "#444444",
+    faint: "#bbbbbb",
+    faint2: "#999999",
+    grid: "#9a9a9a",
+    contour: "#6b6b6b",
+    note: "#333333",
+    peak: "#d0312d",
+    mark: "#f3d9a6"
+  },
+  dark: {
+    map: "#24566b",
+    mapGrey: "#3b3b3b",
+    mapLight: "#1b3a47",
+    mapGreyLight: "#2b2b2b",
+    sys1: "#4a4a4a",
+    sys2: "#2f6f88",
+    bar: "#2f6f88",
+    fillGrey: "#3a3a3a",
+    ink: "#ececec",
+    grey: "#9a9a9a",
+    midGrey: "#b4b4b4",
+    bg: "#17181a",
+    panel: "#17181a",
+    axis: "#c8c8c8",
+    outline: "#a8a8a8",
+    faint: "#5a5a5a",
+    faint2: "#777777",
+    grid: "#6a6a6a",
+    contour: "#9c9c9c",
+    note: "#d6d6d6",
+    peak: "#ff5a50",
+    mark: "#6b5326"
+  }
 };
+var COLORS = { ...THEMES.light };
+var contourStyle = () => `fill="none" stroke="${COLORS.contour}" stroke-width="0.7"`;
+function mix(a, b, t) {
+  const p = (c, i) => parseInt(c.slice(1 + 2 * i, 3 + 2 * i), 16);
+  return "rgb(" + [0, 1, 2].map((i) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * t)).join(",") + ")";
+}
 function rankAxis(maxRank) {
   const maxD = Math.max(1, Math.ceil(Math.log10(maxRank)));
   const ticks = [];
@@ -36643,6 +36690,9 @@ function allotaxonograph(m, settings) {
   const typePlural = S.typeNamePlural ?? S.typeName + "s";
   const alpha = settings.alpha === void 0 ? meas0(S.measure).param?.default ?? 1 : S.alpha;
   const N = m.types.length;
+  Object.assign(COLORS, THEMES[S.theme ?? "light"]);
+  PEAK_COLOR = COLORS.peak;
+  setTexColor(COLORS.ink);
   const meas = measureById(S.measure);
   const [x1, x2] = values(m, meas.basis);
   let axis;
@@ -36672,7 +36722,7 @@ function allotaxonograph(m, settings) {
   const D = axis.maxD;
   const out = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${esc2(S.font)}">`);
-  out.push(`<rect width="${W}" height="${H}" fill="white"/>`);
+  out.push(`<rect width="${W}" height="${H}" fill="${COLORS.bg}"/>`);
   const Z = axis.zeroD;
   const outline = Z === void 0 ? `${P(0, 0)} ${P(D, 0)} ${P(D, D)} ${P(0, D)}` : `${P(0, 0)} ${P(D, 0)} ${P(D, Z)} ${P(Z, Z)} ${P(Z, D)} ${P(0, D)}`;
   out.push(`<defs><clipPath id="mapclip"><polygon points="${outline}"/></clipPath></defs>`);
@@ -36689,13 +36739,13 @@ function allotaxonograph(m, settings) {
   out.push('<g clip-path="url(#mapclip)">');
   for (const t of axis.ticks) {
     if (t.d <= 0 || t.d >= D) continue;
-    out.push(`<line x1="${X(t.d, 0)}" y1="${Y(t.d, 0)}" x2="${X(t.d, D)}" y2="${Y(t.d, D)}" stroke="#9a9a9a" stroke-width="0.5" stroke-dasharray="1.5 2.5"/>`);
-    out.push(`<line x1="${X(0, t.d)}" y1="${Y(0, t.d)}" x2="${X(D, t.d)}" y2="${Y(D, t.d)}" stroke="#9a9a9a" stroke-width="0.5" stroke-dasharray="1.5 2.5"/>`);
+    out.push(`<line x1="${X(t.d, 0)}" y1="${Y(t.d, 0)}" x2="${X(t.d, D)}" y2="${Y(t.d, D)}" stroke="${COLORS.grid}" stroke-width="0.5" stroke-dasharray="1.5 2.5"/>`);
+    out.push(`<line x1="${X(0, t.d)}" y1="${Y(0, t.d)}" x2="${X(D, t.d)}" y2="${Y(D, t.d)}" stroke="${COLORS.grid}" stroke-width="0.5" stroke-dasharray="1.5 2.5"/>`);
   }
   out.push("</g>");
   out.push('<g clip-path="url(#mapclip)">', ...contourPaths(meas, axis, alpha, S.nContours, S.contourCenterGap, X, Y), "</g>");
   const cEnd = Z === void 0 ? D : axis.nonzeroMaxD;
-  out.push(`<line x1="${X(0, 0)}" y1="${Y(0, 0)}" x2="${X(cEnd, cEnd)}" y2="${Y(cEnd, cEnd)}" stroke="#333" stroke-width="0.6"/>`);
+  out.push(`<line x1="${X(0, 0)}" y1="${Y(0, 0)}" x2="${X(cEnd, cEnd)}" y2="${Y(cEnd, cEnd)}" stroke="${COLORS.axis}" stroke-width="0.6"/>`);
   const L = S.cellLength;
   const cells = /* @__PURE__ */ new Map();
   for (let k = 0; k < N; k++) {
@@ -36706,6 +36756,8 @@ function allotaxonograph(m, settings) {
       c.members.push(k);
     } else cells.set(key, { i, j, n: 1, members: [k] });
   }
+  const marks = exclusiveMarks(S.exclusiveMark ?? "brace", m, d1, d2, axis, S.cellLength, s, X, Y);
+  out.push(...marks.under);
   let maxCount = 1;
   for (const c of cells.values()) maxCount = Math.max(maxCount, c.n);
   const maxLog = Math.max(5, Math.ceil(Math.log10(maxCount)));
@@ -36713,7 +36765,8 @@ function allotaxonograph(m, settings) {
     const a = c.i * L, b = c.j * L;
     out.push(`<polygon class="cell" data-members="${c.members.join(" ")}" points="${P(a, b)} ${P(a + L, b)} ${P(a + L, b + L)} ${P(a, b + L)}" fill="${cellColor(c.n, maxLog)}" stroke="${shade(cellColor(c.n, maxLog), 0.7)}" stroke-width="0.6"/>`);
   }
-  out.push(`<polygon points="${outline}" fill="none" stroke="#444" stroke-width="0.8"/>`);
+  out.push(`<polygon points="${outline}" fill="none" stroke="${COLORS.outline}" stroke-width="0.8"/>`);
+  out.push(...marks.over);
   const el = div.elements;
   const yrot = (k) => (d1[k] + d2[k]) / SQRT2;
   const maxEl = arrMax(el);
@@ -36732,12 +36785,12 @@ function allotaxonograph(m, settings) {
     const yc = top0 + (b + 0.5) * S.binWidth * s;
     for (const [k, side] of [[e.left, -1], [e.right, 1]]) {
       if (k < 0) continue;
-      const grey = Math.round(255 * (1 - el[k] / maxEl) * S.labelFade);
-      const fill = `rgb(${grey},${grey},${grey})`;
+      const fill = mix(COLORS.ink, COLORS.bg, (1 - el[k] / maxEl) * S.labelFade);
       const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
       const lab = textTeX(trunc(m.types[k]));
-      if (excl) out.push(triangle(px + side * (7 + texWidth(lab, 15) + 10), yc + 5 - XMID * 15, side, fill));
-      out.push(tex(lab, px + side * 7, yc + 5, { size: 15, anchor: side < 0 ? "end" : "start", color: fill, attrs: `class="label" data-k="${k}"`, plain: trunc(m.types[k]) }));
+      const off = 7 + (excl && (S.exclusiveMark ?? "brace") === "brace" && axis.zeroD !== void 0 ? 16 : 0);
+      if (excl) out.push(triangle(px + side * (off + texWidth(lab, 15) + 10), yc + 5 - XMID * 15, side, fill));
+      out.push(tex(lab, px + side * off, yc + 5, { size: 15, anchor: side < 0 ? "end" : "start", color: fill, attrs: `class="label" data-k="${k}"`, plain: trunc(m.types[k]) }));
     }
   }
   const axisWord = axis.kind === "rank" ? "Rank" : "Probability";
@@ -36765,28 +36818,27 @@ function allotaxonograph(m, settings) {
   out.push("</svg>");
   return out.join("\n");
 }
-var CONTOUR_STYLE = 'fill="none" stroke="#6b6b6b" stroke-width="0.7"';
-var CONNECTOR_STYLE = CONTOUR_STYLE;
+var CONNECTOR_STYLE = () => contourStyle() + ' stroke-dasharray="3 2.5"';
 function contourPaths(meas, axis, alpha, n, gap, X, Y) {
   const turb = meas.id === "rtd" || meas.id === "ptd";
   const a = alpha;
   const D = axis.maxD, out = [];
   if (meas.ratioOnly || turb && alpha === 0) {
-    const style2 = CONTOUR_STYLE;
+    const style2 = contourStyle();
     const z = axis.nonzeroMaxD, Z = axis.zeroD;
     for (let k = 1; k <= n; k++) {
       const c = k / (n + 1) * z;
       for (const side of [0, 1]) {
         const pt = (u, v) => side === 0 ? `${X(u, v).toFixed(2)},${Y(u, v).toFixed(2)}` : `${X(v, u).toFixed(2)},${Y(v, u).toFixed(2)}`;
         out.push(`<polyline points="${pt(0, c)} ${pt(z - c, z)}" ${style2}/>`);
-        if (Z !== void 0) out.push(`<polyline points="${pt(z - c, z)} ${pt(Z, Z)}" ${CONNECTOR_STYLE}/>`);
+        if (Z !== void 0) out.push(`<polyline points="${pt(z - c, z)} ${pt(Z, Z)}" ${CONNECTOR_STYLE()}/>`);
       }
     }
     return out;
   }
   const xBottom = axis.value(axis.nonzeroMaxD);
-  const style = CONTOUR_STYLE;
-  const dotted = CONNECTOR_STYLE;
+  const style = contourStyle();
+  const dotted = CONNECTOR_STYLE();
   for (let k = 1; k <= n; k++) {
     const dk = k / (n + 1) * axis.nonzeroMaxD;
     for (const side of [0, 1]) {
@@ -36825,8 +36877,8 @@ function contourPaths(meas, axis, alpha, n, gap, X, Y) {
           if (!(xP >= 0)) continue;
           const dP = axis.depth(xP);
           if (dP > D) continue;
-          const inBand = axis.kind === "probability" && xP > 0 && dP > axis.nonzeroMaxD;
-          push(inBand ? "dots" : "solid", pt(dF, dP));
+          if (axis.kind === "probability" && xP > 0 && dP > axis.nonzeroMaxD) continue;
+          push("solid", pt(dF, dP));
         }
         if (axis.kind === "probability" && a > 0) {
           const xF0 = zeroCrossing(sm, T, a);
@@ -37000,13 +37052,13 @@ function instrumentBlock(meas, alpha, Dval, x, y, peaks) {
     const sym = par.tex;
     o.push(`<g class="dial" data-role="dial" data-x0="${x}" data-w="${w}" data-y="${yy}">`);
     o.push(`<rect class="dial-hit" x="${x - 10}" y="${yy - 40}" width="${w + 20}" height="66" fill="transparent"/>`);
-    o.push(`<line x1="${xp(par.lo)}" y1="${yy}" x2="${xp(par.hi)}" y2="${yy}" stroke="#333" stroke-width="0.8"/>`);
-    if (par.pos(par.lo) > 0) o.push(`<line x1="${x}" y1="${yy}" x2="${xp(par.lo)}" y2="${yy}" stroke="#bbb" stroke-width="0.8" stroke-dasharray="2 2"/>`);
-    if (par.pos(par.hi) < 1) o.push(`<line x1="${xp(par.hi)}" y1="${yy}" x2="${x + w}" y2="${yy}" stroke="#bbb" stroke-width="0.8" stroke-dasharray="2 2"/>`);
+    o.push(`<line x1="${xp(par.lo)}" y1="${yy}" x2="${xp(par.hi)}" y2="${yy}" stroke="${COLORS.axis}" stroke-width="0.8"/>`);
+    if (par.pos(par.lo) > 0) o.push(`<line x1="${x}" y1="${yy}" x2="${xp(par.lo)}" y2="${yy}" stroke="${COLORS.faint}" stroke-width="0.8" stroke-dasharray="2 2"/>`);
+    if (par.pos(par.hi) < 1) o.push(`<line x1="${xp(par.hi)}" y1="${yy}" x2="${x + w}" y2="${yy}" stroke="${COLORS.faint}" stroke-width="0.8" stroke-dasharray="2 2"/>`);
     for (const v of par.marks) {
       const inside = v >= par.lo - 1e-9 && v <= par.hi + 1e-9;
-      o.push(`<line x1="${xp(v)}" y1="${yy - 4}" x2="${xp(v)}" y2="${yy + 4}" stroke="${inside ? "#333" : "#bbb"}" stroke-width="0.8"/>`);
-      o.push(tex(alphaTeX(v), xp(v), yy + 19, { size: 12, anchor: "middle", color: inside ? "#000" : "#999" }));
+      o.push(`<line x1="${xp(v)}" y1="${yy - 4}" x2="${xp(v)}" y2="${yy + 4}" stroke="${inside ? COLORS.axis : COLORS.faint}" stroke-width="0.8"/>`);
+      o.push(tex(alphaTeX(v), xp(v), yy + 19, { size: 12, anchor: "middle", color: inside ? COLORS.ink : COLORS.faint2 }));
     }
     peaks.forEach((pk, k) => {
       const px = xp(pk.alpha);
@@ -37014,12 +37066,12 @@ function instrumentBlock(meas, alpha, Dval, x, y, peaks) {
     });
     const ax = xp(alpha);
     const at = peaks.findIndex((pk) => Math.abs(pk.alpha - alpha) < 1e-9);
-    o.push(`<path d="M ${ax - 6} ${yy - 14} L ${ax + 6} ${yy - 14} L ${ax} ${yy - 5} Z" fill="${at >= 0 ? PEAK_COLOR : "#000"}"/>`);
+    o.push(`<path d="M ${ax - 6} ${yy - 14} L ${ax + 6} ${yy - 14} L ${ax} ${yy - 5} Z" fill="${at >= 0 ? PEAK_COLOR : COLORS.ink}"/>`);
     o.push(tex(
       `${at >= 0 ? starTeX(sym, at, peaks.length) : sym} = ${alphaTeX(alpha)}`,
       ax,
       yy - 19,
-      { size: 15, anchor: "middle", color: at >= 0 ? PEAK_COLOR : "#000" }
+      { size: 15, anchor: "middle", color: at >= 0 ? PEAK_COLOR : COLORS.ink }
     ));
     o.push("</g>");
   }
@@ -37042,20 +37094,20 @@ function spreadPlot(sp, alpha, par, x, y, w, h) {
   const yMax = vMax > 0 ? 1.1 * vMax : 1;
   const py = (v) => y + h - v / yMax * h;
   o.push(`<g class="dial" data-role="spread" data-x0="${x}" data-w="${w}">`);
-  o.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="white" stroke="#999" stroke-width="0.6"/>`);
+  o.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${COLORS.panel}" stroke="${COLORS.faint2}" stroke-width="0.6"/>`);
   if (pts.length) {
     const line = pts.map(([a, v]) => `${px(a).toFixed(1)},${py(v).toFixed(1)}`).join(" ");
     o.push(`<polygon points="${px(pts[0][0]).toFixed(1)},${y + h} ${line} ${px(pts.at(-1)[0]).toFixed(1)},${y + h}" fill="${COLORS.fillGrey}"/>`);
-    o.push(`<polyline points="${line}" fill="none" stroke="#333" stroke-width="1.3"/>`);
+    o.push(`<polyline points="${line}" fill="none" stroke="${COLORS.axis}" stroke-width="1.3"/>`);
   }
   for (const t of par.marks) {
     const inside = t >= par.lo - 1e-9 && t <= par.hi + 1e-9;
-    o.push(`<line x1="${px(t)}" y1="${y + h}" x2="${px(t)}" y2="${y + h + 4}" stroke="${inside ? "#333" : "#bbb"}" stroke-width="0.7"/>`);
-    o.push(tex(alphaTeX(t), px(t), y + h + 15, { size: 11, anchor: "middle", color: inside ? "#000" : "#999" }));
+    o.push(`<line x1="${px(t)}" y1="${y + h}" x2="${px(t)}" y2="${y + h + 4}" stroke="${inside ? COLORS.axis : COLORS.faint}" stroke-width="0.7"/>`);
+    o.push(tex(alphaTeX(t), px(t), y + h + 15, { size: 11, anchor: "middle", color: inside ? COLORS.ink : COLORS.faint2 }));
   }
   const step = niceStep(yMax / 3);
   for (let t = 0; t <= yMax + 1e-12; t += step) {
-    o.push(`<line x1="${x - 3}" y1="${py(t)}" x2="${x}" y2="${py(t)}" stroke="#333" stroke-width="0.6"/>`);
+    o.push(`<line x1="${x - 3}" y1="${py(t)}" x2="${x}" y2="${py(t)}" stroke="${COLORS.axis}" stroke-width="0.6"/>`);
     o.push(tex(String(+t.toPrecision(3)), x - 5, py(t), { size: 10, anchor: "end", valign: "middle" }));
   }
   sp.peaks.forEach((pk) => {
@@ -37067,8 +37119,8 @@ function spreadPlot(sp, alpha, par, x, y, w, h) {
     o.push(tex(starTeX(par.tex, k, sp.peaks.length), px(pk.alpha) + 5, py(pk.variance) - 5, { size: 12, color: PEAK_COLOR }));
   });
   const cur = alpha === Infinity ? sp.varianceInfinity : interp(sp.alphas, sp.variance, alpha);
-  o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="#000" stroke-width="0.8" stroke-opacity="0.6"/>`);
-  if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="4" fill="#000"/>`);
+  o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="${COLORS.ink}" stroke-width="0.8" stroke-opacity="0.6"/>`);
+  if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="4" fill="${COLORS.ink}"/>`);
   o.push(tex(`\\text{Variance of top-${sp.K} positions along contours}`, x + w / 2, y - 9, { size: 15, anchor: "middle", color: COLORS.grey }));
   o.push(tex(par.tex, x + w / 2, y + h + 44, { size: 13, anchor: "middle" }));
   o.push("</g>");
@@ -37145,10 +37197,10 @@ function contributionList(m, div, x1, x2, topN, axisX, y0, trunc, split, bottomY
   const halfW = 250, scale = halfW / (ext * unit);
   const rowH = 19.5, yTop = y0 + 70;
   o.push(tex(`\\text{Divergence contribution }\\delta D\\ ${e === 0 ? "(\\%)" : `(\\times 10^{${e}}\\,\\%)`}`, axisX, y0 + 10, { size: 19, anchor: "middle" }));
-  o.push(`<line x1="${axisX - halfW}" y1="${y0 + 46}" x2="${axisX + halfW}" y2="${y0 + 46}" stroke="#000" stroke-width="0.8"/>`);
+  o.push(`<line x1="${axisX - halfW}" y1="${y0 + 46}" x2="${axisX + halfW}" y2="${y0 + 46}" stroke="${COLORS.ink}" stroke-width="0.8"/>`);
   for (let t = -ext; t <= ext + 1e-9; t += step) {
     const xx = axisX + t * unit * scale;
-    o.push(`<line x1="${xx}" y1="${y0 + 46}" x2="${xx}" y2="${y0 + 51}" stroke="#000" stroke-width="0.8"/>`);
+    o.push(`<line x1="${xx}" y1="${y0 + 46}" x2="${xx}" y2="${y0 + 51}" stroke="${COLORS.ink}" stroke-width="0.8"/>`);
     o.push(tex(String(+Math.abs(t).toFixed(1)), xx, y0 + 40, { size: 13, anchor: "middle" }));
   }
   const r = (v) => Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 1 });
@@ -37165,11 +37217,11 @@ function contributionList(m, div, x1, x2, topN, axisX, y0, trunc, split, bottomY
     o.push(`<rect x="${left ? axisX - w : axisX}" y="${y - 14}" width="${w}" height="17" fill="${split && left ? COLORS.sys1 : COLORS.bar}"/>`);
     if (left) {
       o.push(tex(name, axisX - 3, y, { size: 15, anchor: "end", plain: trunc(m.types[k]) }));
-      if (excl) o.push(triangle(axisX - 3 - nameW - 10, y - XMID * 15, -1, "#000"));
+      if (excl) o.push(triangle(axisX - 3 - nameW - 10, y - XMID * 15, -1, COLORS.ink));
       o.push(tex(pair, axisX + 3, y, { size: 15, color: COLORS.grey }));
     } else {
       o.push(tex(name, axisX + 3, y, { size: 15, plain: trunc(m.types[k]) }));
-      if (excl) o.push(triangle(axisX + 3 + nameW + 10, y - XMID * 15, 1, "#000"));
+      if (excl) o.push(triangle(axisX + 3 + nameW + 10, y - XMID * 15, 1, COLORS.ink));
       o.push(tex(pair, axisX - 3, y, { size: 15, anchor: "end", color: COLORS.grey }));
     }
     o.push("</g>");
@@ -37182,12 +37234,12 @@ function contributionList(m, div, x1, x2, topN, axisX, y0, trunc, split, bottomY
   const tot = sL + sR || 1;
   const yLine = yTop + rows.length * rowH - 4, barH = 26;
   const yHead = Math.round((yLine + bottomY) / 2 - (11 + 9 + barH) / 2 + 11), yBarTop = yHead + 9, yBar = yBarTop + barH / 2 + XMID * 15;
-  o.push(`<line x1="${axisX - halfW}" y1="${yLine}" x2="${axisX + halfW}" y2="${yLine}" stroke="#000" stroke-width="0.8"/>`);
+  o.push(`<line x1="${axisX - halfW}" y1="${yLine}" x2="${axisX + halfW}" y2="${yLine}" stroke="${COLORS.ink}" stroke-width="0.8"/>`);
   o.push(tex("\\text{Share of the divergence from all types on each side}", axisX, yHead, { size: 15, anchor: "middle" }));
   const wL = sL / tot * halfW, wR = sR / tot * halfW;
   o.push(`<rect x="${axisX - wL}" y="${yBarTop}" width="${wL}" height="${barH}" fill="${split ? COLORS.sys1 : COLORS.bar}"/>`);
   o.push(`<rect x="${axisX}" y="${yBarTop}" width="${wR}" height="${barH}" fill="${COLORS.bar}"/>`);
-  o.push(`<line x1="${axisX}" y1="${yBarTop - 2}" x2="${axisX}" y2="${yBarTop + barH + 2}" stroke="#000" stroke-width="0.6"/>`);
+  o.push(`<line x1="${axisX}" y1="${yBarTop - 2}" x2="${axisX}" y2="${yBarTop + barH + 2}" stroke="${COLORS.ink}" stroke-width="0.6"/>`);
   o.push(tex(`${(100 * sL / tot).toFixed(1)}\\%`, axisX - 3, yBar, { size: 15, anchor: "end" }));
   o.push(tex(`${(100 * sR / tot).toFixed(1)}\\%`, axisX + 3, yBar, { size: 15 }));
   return o;
@@ -37211,9 +37263,55 @@ function infiniteNote(meas, m, x, yTop, yBottom) {
   const o = [];
   for (const [l, sz] of lines) {
     y += gap(sz);
-    if (l) o.push(tex(l, x, y, { size: sz, anchor: "middle", color: "#333" }));
+    if (l) o.push(tex(l, x, y, { size: sz, anchor: "middle", color: COLORS.note }));
   }
   return o;
+}
+function exclusiveMarks(style, m, d1, d2, axis, L, s, X, Y) {
+  const under = [], over = [];
+  const Z = axis.zeroD;
+  if (style === "none" || Z === void 0) return { under, over };
+  const cellOut = (Math.floor(Z / L) + 1) * L;
+  for (const side of [0, 1]) {
+    let lo = Infinity, hi = -Infinity;
+    for (let k = 0; k < m.types.length; k++) {
+      if (!m.presence[side][k] || m.presence[1 - side][k]) continue;
+      const d = side === 0 ? d1[k] : d2[k];
+      if (d < lo) lo = d;
+      if (d > hi) hi = d;
+    }
+    if (!(hi >= lo)) continue;
+    lo = Math.floor(lo / L) * L;
+    hi = (Math.floor(hi / L) + 1) * L;
+    const pt = (dAlong, dOut) => side === 0 ? [X(dAlong, dOut), Y(dAlong, dOut)] : [X(dOut, dAlong), Y(dOut, dAlong)];
+    const runLen = Math.hypot(pt(hi, cellOut)[0] - pt(lo, cellOut)[0], pt(hi, cellOut)[1] - pt(lo, cellOut)[1]);
+    const word = `\\text{types exclusive to }\\Omega_{${side + 1}}`;
+    const [sx, sy] = side === 0 ? pt(lo, cellOut) : pt(hi, cellOut);
+    const rot = side === 0 ? 45 : -45;
+    const g = (body) => `<g transform="translate(${sx.toFixed(2)},${sy.toFixed(2)}) rotate(${rot})">${body}</g>`;
+    const gap = 4, h = 12;
+    const leader = (ex, ey) => {
+      const yT = Y(axis.maxD, axis.maxD) + 34, dir = side === 0 ? -1 : 1;
+      ex -= dir * 6;
+      over.push(`<polyline points="${ex.toFixed(1)},${ey.toFixed(1)} ${ex.toFixed(1)},${yT} ${(ex + dir * 10).toFixed(1)},${yT}" fill="none" stroke="${COLORS.ink}" stroke-width="0.7"/>`);
+      over.push(tex(word, ex + dir * 14, yT + XMID * 14, { size: 14, anchor: side === 0 ? "end" : "start" }));
+    };
+    if (style === "patch") {
+      const w = L * s / SQRT2 * 1.15, r = (w + 10) / 2;
+      const A = side === 0 ? pt(lo + L / 2, cellOut - L / 2) : pt(hi - L / 2, cellOut - L / 2);
+      const B = side === 0 ? pt(hi - L / 2, cellOut - L / 2) : pt(lo + L / 2, cellOut - L / 2);
+      under.push(`<line x1="${A[0].toFixed(2)}" y1="${A[1].toFixed(2)}" x2="${B[0].toFixed(2)}" y2="${B[1].toFixed(2)}" stroke="${COLORS.mark}" stroke-width="${(2 * r).toFixed(1)}" stroke-linecap="round" stroke-opacity="0.85"/>`);
+      const low = side === 0 ? B : A;
+      leader(low[0], low[1] + r);
+    } else {
+      const H2 = h / 2, M = runLen / 2;
+      const brace = `M 0 ${gap} Q 0 ${gap + H2} ${H2} ${gap + H2} L ${M - H2} ${gap + H2} Q ${M} ${gap + H2} ${M} ${gap + h} Q ${M} ${gap + H2} ${M + H2} ${gap + H2} L ${runLen - H2} ${gap + H2} Q ${runLen} ${gap + H2} ${runLen} ${gap}`;
+      over.push(g(`<path d="${brace}" fill="none" stroke="${COLORS.ink}" stroke-width="1.1"/>`));
+      const t = rot * Math.PI / 180, lx = side === 0 ? runLen : 0, ly = gap;
+      leader(sx + lx * Math.cos(t) - ly * Math.sin(t), sy + lx * Math.sin(t) + ly * Math.cos(t) + 2);
+    }
+  }
+  return { under, over };
 }
 function spreadTies(ranks, counts, seed) {
   const n = ranks.length, out = new Float64Array(n);
@@ -37318,6 +37416,8 @@ Options:
   --sweep             flipbook: one page per dial stop (PDF only)
   --names "A|B"       system names                 (default: file names)
   --type <word>       type name, e.g. word         (default type)
+  --theme <t>         light (cream) or dark          (default light)
+  --mark <m>          exclusive types: brace, patch or none (default brace)
   -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)
   --chrome <path>     browser used to print PDFs   (default: found automatically)`;
 function main() {
@@ -37332,7 +37432,14 @@ function main() {
   const meas = measureById(opt.measure ?? "ptd");
   const out = opt.out ?? "allotaxonograph.pdf";
   const m = combine(readSystem(f1), readSystem(f2));
-  const base = { measure: meas.id, system1Name: names[0], system2Name: names[1], typeName: opt.type ?? "type" };
+  const base = {
+    measure: meas.id,
+    system1Name: names[0],
+    system2Name: names[1],
+    typeName: opt.type ?? "type",
+    theme: opt.theme ?? "light",
+    exclusiveMark: opt.mark ?? "brace"
+  };
   const [x1, x2] = values(m, meas.basis);
   const totals = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
   const spread = meas.tunable ? spreadCurve(meas, x1, x2, totals, 40) : false;
