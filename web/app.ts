@@ -246,7 +246,7 @@ function elements() {
   return elCache.el;
 }
 
-fig.addEventListener('mousemove', ev => {
+function cellTip(ev: MouseEvent) {
   const t = ev.target as Element;
   if (t.classList.contains('cell') && !dragging) {
     const ks = cellMembers?.((t as SVGElement).dataset.cell!) ?? [];
@@ -263,15 +263,20 @@ fig.addEventListener('mousemove', ev => {
     const note = `<div class="note2">${sentence}</div>`;
     tip.innerHTML = `<div class="cap">${ks.length.toLocaleString()} ${ks.length > 1 ? state!.typePlural : state!.typeName} in this cell${ks.length > 10 ? ', 10 shown' : ''}</div><table>${TABLE_HEAD(state!.typeName, true)}<tbody>${ks.slice(0, 10).map(k => describe(k, el)).join('')}${more}</tbody><tfoot>${total}</tfoot></table>${note}`;
     tip.style.display = 'block';
-    tip.style.left = Math.min(ev.clientX + 14, innerWidth - 570) + 'px';
+    tip.style.left = Math.max(4, Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 4)) + 'px';
     const h = tip.offsetHeight;
     tip.style.top = (ev.clientY + 14 + h > innerHeight ? Math.max(4, ev.clientY - 14 - h) : ev.clientY + 14) + 'px';
   } else tip.style.display = 'none';
-});
-fig.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+}
+fig.addEventListener('mousemove', cellTip);
+// on touch screens the browser sends mouseleave right after a tap: keep the list up until the next tap
+let touch = false;
+addEventListener('pointerdown', ev => { touch = ev.pointerType === 'touch'; if (touch && !fig.contains(ev.target as Node)) tip.style.display = 'none'; }, true);
+fig.addEventListener('mouseleave', () => { if (!touch) tip.style.display = 'none'; });
 fig.addEventListener('click', ev => {
   const row = (ev.target as Element).closest('.row') as SVGGElement | null;
   if (row) { found = +row.dataset.k!; highlight(found); }
+  else cellTip(ev);  // a tap on a phone shows (or hides) the cell's list
 });
 
 $('find').addEventListener('change', e => {
@@ -331,6 +336,12 @@ $('svgBtn').addEventListener('click', () => {
   a.href = URL.createObjectURL(new Blob([fig.innerHTML], { type: 'image/svg+xml' }));
   a.download = `allotaxonograph-${measureSel.value}-alpha-${fmtAlpha(alpha).replace('/', '_')}.svg`;
   a.click();
+});
+// print / PDF: the page is exactly the figure's cream plate (its viewBox in CSS pixels), one page, no margins
+const pageStyle = document.createElement('style'); document.head.appendChild(pageStyle);
+addEventListener('beforeprint', () => {
+  const vb = fig.querySelector('svg')?.viewBox.baseVal;
+  if (vb) pageStyle.textContent = `@page { size: ${vb.width}px ${vb.height}px; margin: 0; }`;
 });
 $('printBtn').addEventListener('click', () => { try { print(); } catch { status.textContent = 'Printing is blocked here; use Copy SVG.'; } });
 $('copyBtn').addEventListener('click', async () => {
