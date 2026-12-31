@@ -60,6 +60,16 @@ export interface Param {
 }
 
 const atanPos = (v: number) => (v === Infinity ? 1 : (2 / Math.PI) * Math.atan(v));
+/** A parameter on a plain linear dial from lo to hi, with the given marks; snaps to twelfths. */
+function linParam(tex: string, plain: string, lo: number, hi: number, marks: number[], def: number): Param {
+  const pos = (v: number) => (v - lo) / (hi - lo);
+  return {
+    tex, plain, lo, hi, pos, marks,
+    stops: Array.from({ length: Math.round((hi - lo) * 12) + 1 }, (_, i) => lo + i / 12),
+    grid: Array.from({ length: 151 }, (_, i) => +(lo + (hi - lo) * i / 150).toFixed(4)),
+    peakTop: hi, firstCanPeak: false, default: def,
+  };
+}
 const twelfths = (from: number, to: number) => Array.from({ length: Math.round((to - from) * 12) + 1 }, (_, i) => from + i / 12);
 
 /** RTD and PTD's alpha, on the arctan scale of figallotaxonometer9000.m: 0 -> 0, 1 -> 1/2, infinity -> 1. */
@@ -425,6 +435,112 @@ export const MEASURES: Measure[] = [
     id: 'vicwh', ratioOnly: true, name: 'Vicissitude Wave Hedges', symbol: 'VW', basis: 'probability', tunable: false, effectiveAlpha: 0,
     term: (p, q) => (p === q ? 0 : Math.min(p, q) === 0 ? Infinity : Math.abs(p - q) / Math.min(p, q)),
     formula: () => '|v1 − v2| / min(v1, v2)',
+  },
+  // ---- Cichocki and Amari (2010, Entropy 12:1532) tunable families. Each keeps the paper's own parameter on its dial.
+  // Terms are the paper's per-type summands (each >= 0, 0 on the diagonal); limits at the singular values are taken exactly.
+  {
+    id: 'amari', asymmetric: true, name: 'α-Divergence (Amari)', symbol: 'Aα', basis: 'probability', tunable: true,
+    param: linParam('\\alpha', 'α', -1, 2, [-1, 0, 1 / 2, 1, 2], 1 / 2),
+    // Eq. 6: (p^α q^(1−α) − α p + (α − 1) q) / (α(α − 1)); α → 1: KL(P‖Q), α → 0: KL(Q‖P); 2: Pearson/2, −1: Neyman/2,
+    // 1/2: 4 × squared Hellinger. Finite with exclusive types only for 0 < α < 1.
+    term(p, q, a) {
+      if (p === q) return 0;
+      if (Math.abs(a - 1) < 1e-9) return q === 0 ? Infinity : Math.max(0, xlogy(p, p / q) - p + q);
+      if (Math.abs(a) < 1e-9) return p === 0 ? Infinity : Math.max(0, xlogy(q, q / p) - q + p);
+      const v = (Math.pow(p, a) * Math.pow(q, 1 - a) - a * p + (a - 1) * q) / (a * (a - 1));
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => '(v1^α v2^{1−α} − α v1 + (α − 1) v2) / (α(α − 1))',
+  },  {
+    id: 'renyi', asymmetric: true, name: 'α-Rényi Divergence', symbol: 'ARα', basis: 'probability', tunable: true,
+    param: linParam('\\alpha', 'α', -1, 2, [-1, 0, 1 / 2, 1, 2], 1 / 2),
+    // Eq. 28: log Σ p^α q^(1−α) / (α(α − 1)), a monotone function of the α-divergence's sum: ranks types like it.
+    term: (p, q, a) => MEASURES.find(m => m.id === 'amari')!.term(p, q, a),
+    value(x1, x2, a) {
+      if (Math.abs(a - 1) < 1e-9) return sum(x1, x2, (p, q) => (p === 0 ? 0 : q === 0 ? Infinity : p * Math.log(p / q)));
+      if (Math.abs(a) < 1e-9) return sum(x1, x2, (p, q) => (q === 0 ? 0 : p === 0 ? Infinity : q * Math.log(q / p)));
+      const S = sum(x1, x2, (p, q) => { const v = Math.pow(p, a) * Math.pow(q, 1 - a); return Number.isNaN(v) ? Infinity : v; });
+      return Math.log(S) / (a * (a - 1));
+    },
+    formula: () => 'α-divergence term',
+  },  {
+    id: 'amari1', name: 'Symmetric α-Divergence (Type-1)', symbol: 'AS1', basis: 'probability', tunable: true,
+    param: linParam('\\alpha', 'α', -1, 1 / 2, [-1, -1 / 2, 0, 1 / 4, 1 / 2], 1 / 4),
+    // Eq. 38: (p^α − q^α)(p^(1−α) − q^(1−α)) / (α(1 − α)); symmetric under α ↔ 1 − α, so α ≤ 1/2 covers it.
+    // α → 0: Jeffreys; −1: symmetric χ²; 1/2: 4 × squared Hellinger. Finite with exclusive types only for 0 < α < 1.
+    term(p, q, a) {
+      if (p === q) return 0;
+      if (Math.abs(a) < 1e-9 || Math.abs(a - 1) < 1e-9) return p === 0 || q === 0 ? Infinity : (p - q) * Math.log(p / q);
+      const v = (Math.pow(p, a) - Math.pow(q, a)) * (Math.pow(p, 1 - a) - Math.pow(q, 1 - a)) / (a * (1 - a));
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => '(v1^α − v2^α)(v1^{1−α} − v2^{1−α}) / (α(1 − α))',
+  },  {
+    id: 'amarim1', asymmetric: true, name: 'Modified α-Divergence (to the mixture)', symbol: 'Am1', basis: 'probability', tunable: true,
+    param: linParam('\\alpha', 'α', -1, 2, [-1, 0, 1 / 2, 1, 2], 1 / 2),
+    // Eq. 30: D_A(P ‖ M), M = (P + Q)/2: (m((p/m)^α − 1) − α(p − m)) / (α(α − 1)). Finite for α > 0.
+    term(p, q, a) {
+      if (p === q) return 0;
+      const m = 0.5 * (p + q);
+      if (Math.abs(a - 1) < 1e-9) return Math.max(0, xlogy(p, p / m) - p + m);
+      if (Math.abs(a) < 1e-9) return p === 0 ? Infinity : Math.max(0, xlogy(m, m / p) + p - m);
+      const v = (Math.pow(p, a) * Math.pow(m, 1 - a) - m - a * (p - m)) / (a * (a - 1));
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => '',
+  },  {
+    id: 'amarim2', asymmetric: true, name: 'Adjoint Modified α-Divergence (from the mixture)', symbol: 'Am2', basis: 'probability', tunable: true,
+    param: linParam('\\alpha', 'α', -1, 2, [-1, 0, 1 / 2, 1, 2], 0),
+    // Eq. 31: D_A(M ‖ P): (p((m/p)^α − 1) + α(p − m)) / (α(α − 1)); α → 0: relative JSD (the K divergence),
+    // −1: triangular/4, 1: relative arithmetic-geometric/2, 2: Neyman/8. Finite for α < 1.
+    term(p, q, a) {
+      if (p === q) return 0;
+      const m = 0.5 * (p + q);
+      if (Math.abs(a) < 1e-9) return Math.max(0, xlogy(p, p / m) - p + m);
+      if (Math.abs(a - 1) < 1e-9) return p === 0 ? Infinity : Math.max(0, xlogy(m, m / p) + p - m);
+      const v = (Math.pow(p, 1 - a) * Math.pow(m, a) - p + a * (p - m)) / (a * (a - 1));
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => '',
+  },  {
+    id: 'betadiv', asymmetric: true, name: 'β-Divergence (Basu, Eguchi)', symbol: 'Bβ', basis: 'probability', tunable: true,
+    param: linParam('\\beta', 'β', 0, 4, [0, 1 / 2, 1, 2, 3, 4], 1),
+    // Eq. 47: p (p^(β−1) − q^(β−1))/(β − 1) − (p^β − q^β)/β; β → 1: KL(P‖Q), β → 0: Itakura-Saito, 2: half squared
+    // Euclidean. Near the diagonal it behaves like PTD at α = β/2. Finite with exclusive types for β > 1.
+    term(p, q, b) {
+      if (p === q) return 0;
+      if (Math.abs(b - 1) < 1e-9) return q === 0 ? Infinity : Math.max(0, xlogy(p, p / q) - p + q);
+      if (Math.abs(b) < 1e-9) return p === 0 || q === 0 ? Infinity : Math.max(0, p / q - Math.log(p / q) - 1);
+      const qb1 = Math.pow(q, b - 1), pq = p === 0 ? 0 : p * qb1;
+      const v = (Math.pow(p, b) - pq) / (b - 1) - (Math.pow(p, b) - Math.pow(q, b)) / b;
+      return Number.isNaN(v) || !Number.isFinite(pq) ? Infinity : Math.max(0, v);
+    },
+    formula: () => '',
+  },  {
+    id: 'betas1', name: 'Symmetric β-Divergence (Type-1)', symbol: 'BS1', basis: 'probability', tunable: true,
+    param: linParam('\\beta', 'β', 0, 4, [0, 1 / 2, 1, 2, 3, 4], 3 / 2),
+    // (p − q)(p^(β−1) − q^(β−1)) / (β − 1); β → 1: Jeffreys, 0: symmetric χ², 2: squared Euclidean. Finite for β > 1.
+    term(p, q, b) {
+      if (p === q) return 0;
+      if (Math.abs(b - 1) < 1e-9) return p === 0 || q === 0 ? Infinity : (p - q) * Math.log(p / q);
+      const v = (p - q) * (Math.pow(p, b - 1) - Math.pow(q, b - 1)) / (b - 1);
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => '',
+  },  {
+    id: 'betas2', name: 'Symmetric β-Divergence (Type-2)', symbol: 'BS2', basis: 'probability', tunable: true,
+    param: linParam('\\beta', 'β', 0, 4, [0, 1 / 2, 1, 2, 3, 4], 2),
+    // Eq. 69: (p^β + q^β − (p^(β−1) + q^(β−1)) ((p^β + q^β)/2)^(1/β)) / (β − 1). Finite with exclusive types for β > 1.
+    term(p, q, b) {
+      if (p === q) return 0;
+      const f = (c: number) => {
+        const s = Math.pow(p, c) + Math.pow(q, c);
+        return (s - (Math.pow(p, c - 1) + Math.pow(q, c - 1)) * Math.pow(s / 2, 1 / c)) / (c - 1);
+      };
+      const v = Math.abs(b - 1) < 1e-6 ? 0.5 * (f(1 - 1e-4) + f(1 + 1e-4)) : f(b);
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => '',
   },
 ];
 

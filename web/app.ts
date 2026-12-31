@@ -97,17 +97,14 @@ function setBusy(text: string | null) {
 const nextPaint = () => new Promise<void>(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
 let raf = 0;
-// theme: light (cream), dark, or the system's; and how exclusive types are marked. Both kept between visits.
+// theme: light (cream), dark, or the system's, kept between visits.
 const themeSel = document.getElementById('theme') as HTMLSelectElement;
-const markSel = document.getElementById('mark') as HTMLSelectElement;
 themeSel.value = localStorage.getItem('allotax-theme') ?? 'system';
-markSel.value = localStorage.getItem('allotax-mark') ?? 'patch';
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 function themeNow(): 'light' | 'dark' { return themeSel.value === 'system' ? (darkQuery.matches ? 'dark' : 'light') : themeSel.value as 'light' | 'dark'; }
 function applyTheme() { document.documentElement.dataset.theme = themeNow(); }
 applyTheme();
 themeSel.addEventListener('change', () => { localStorage.setItem('allotax-theme', themeSel.value); applyTheme(); render(); });
-markSel.addEventListener('change', () => { localStorage.setItem('allotax-mark', markSel.value); render(); });
 darkQuery.addEventListener('change', () => { if (themeSel.value === 'system') { applyTheme(); render(); } });
 
 function render() {
@@ -122,7 +119,7 @@ function render() {
     fig.innerHTML = allotaxonograph(state.m, {
       measure: meas.id, alpha: meas.tunable ? alpha : 1, spread: spreadFor(meas.id),
       background: 'split',   // Peter 2026-12-30: grey | blue only, no choice
-      theme: themeNow(), exclusiveMark: markSel.value as 'brace' | 'patch' | 'none',
+      theme: themeNow(),
       system1Name: state.names[0].replace(/^file:/, ''), system2Name: state.names[1].replace(/^file:/, ''),
       typeName: state.typeName, typeNamePlural: state.typePlural,
     });

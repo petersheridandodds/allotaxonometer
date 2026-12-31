@@ -29,8 +29,6 @@ export interface Settings {
   background?: 'split' | 'blue';
   /** Figure palette: 'light' (lightcream background) or 'dark'. */
   theme?: Theme;
-  /** How to mark the lines of exclusive types: a curly brace or a rounded patch, each with a leader and words. */
-  exclusiveMark?: 'brace' | 'patch' | 'none';
   /** Spread tied ranks at random over their tie range, for the map only (rank-based measures). Default false. */
   randomizeTies?: boolean;
   seed?: number;
@@ -244,7 +242,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
     const c = cells.get(key); if (c) { c.n++; c.members.push(k); } else cells.set(key, { i, j, n: 1, members: [k] });
   }
   // marks for the exclusive types only where they make D infinite (Peter, 2026-12-31)
-  const markStyle = Number.isFinite(div.D) ? 'none' : (S.exclusiveMark ?? 'patch');
+  const markStyle = Number.isFinite(div.D) ? 'none' : 'patch';
   const marks = exclusiveMarks(markStyle, infiniteFor(meas, alpha), m, d1, d2, axis, S.cellLength, s, X, Y);
   out.push(...marks.under);
   let maxCount = 1; for (const c of cells.values()) maxCount = Math.max(maxCount, c.n);
@@ -283,7 +281,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
       const fill = mix(COLORS.ink, COLORS.bg, (1 - el[k] / maxEl) * S.labelFade);
       const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
       const lab = textTeX(trunc(m.types[k]));
-      const off = 7 + (excl && markStyle === 'brace' && axis.zeroD !== undefined ? 16 : 0);
+      const off = 7 + 0;
       if (excl) out.push(triangle(px + side * (off + texWidth(lab, 15) + 10), yc + 5 - XMID * 15, side, fill));
       out.push(tex(lab, px + side * off, yc + 5, { size: 15, anchor: side < 0 ? 'end' : 'start', color: fill, attrs: `class="label" data-k="${k}"`, plain: trunc(m.types[k]) }));
     }
@@ -318,14 +316,14 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   if (spread) out.push(...spreadPlot(spread, alpha, meas.param!, cx + 252, top0 + 32, 228, 165));
 
   // counts legend
-  out.push(...countLegend(22, H - 330, maxLog));
+  out.push(...countLegend(22, Math.max(H - 330, (marks.leftY ?? -Infinity) + 36), maxLog));
 
   // balances
   out.push(...balances(m, cx + 410, H - 82, typePlural));
 
   // ------------------------------------------------ list
   if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === 'split', H - 82 + 2 * 26 + 7));
-  else out.push(...infiniteNote(meas, m, 1275, 20, H - 82 + 2 * 26 + 7));
+  else out.push(...infiniteNote(meas, alpha, m, 1275, 20, H - 82 + 2 * 26 + 7));
 
   out.push('</svg>');
   return out.join('\n');
@@ -503,6 +501,14 @@ function formulaTeX(meas: Measure, alpha: number): string[] {
     case 'vicchi2': return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{\\min\\left(${p1},\\, ${p2}\\right)}`];
     case 'vicchi1': return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{\\min\\left(${p1},\\, ${p2}\\right)^{2}}`];
     case 'vicwh': return [`\\frac{\\left|${p1} - ${p2}\\right|}{\\min\\left(${p1},\\, ${p2}\\right)}`];
+    case 'amari': return [`\\frac{${vp(1, '\\alpha')} ${vp(2, '1-\\alpha')} - \\alpha ${p1} + (\\alpha - 1) ${p2}}{\\alpha(\\alpha-1)}`, `(\\alpha \\to 1\\text{: KL}(\\Omega_{1} \\,\\|\\, \\Omega_{2});\\ \\alpha \\to 0\\text{: KL}(\\Omega_{2} \\,\\|\\, \\Omega_{1}))`];
+    case 'renyi': return [formulaTeX(measureById('amari'), alpha)[0], `D = \\frac{1}{\\alpha(\\alpha-1)} \\ln \\sum_{\\tau} ${vp(1, '\\alpha')} ${vp(2, '1-\\alpha')}`];
+    case 'amari1': return [`\\frac{\\left(${vp(1, '\\alpha')} - ${vp(2, '\\alpha')}\\right)\\left(${vp(1, '1-\\alpha')} - ${vp(2, '1-\\alpha')}\\right)}{\\alpha(1-\\alpha)}`, `(\\alpha \\to 0\\text{: Jeffreys};\\ \\alpha = -1\\text{: symmetric } \\chi^{2})`];
+    case 'amarim1': return [`\\frac{m_{\\tau}\\left[\\left(${p1}/m_{\\tau}\\right)^{\\alpha} - 1\\right] - \\alpha\\left(${p1} - m_{\\tau}\\right)}{\\alpha(\\alpha-1)}`, mDef];
+    case 'amarim2': return [`\\frac{${p1}\\left[\\left(m_{\\tau}/${p1}\\right)^{\\alpha} - 1\\right] + \\alpha\\left(${p1} - m_{\\tau}\\right)}{\\alpha(\\alpha-1)}`, `${mDef}\\quad (\\alpha \\to 0\\text{: K divergence})`];
+    case 'betadiv': return [`${p1} \\frac{${vp(1, '\\beta-1')} - ${vp(2, '\\beta-1')}}{\\beta - 1} - \\frac{${vp(1, '\\beta')} - ${vp(2, '\\beta')}}{\\beta}`, `(\\beta \\to 1\\text{: KL};\\ \\beta \\to 0\\text{: Itakura-Saito})`];
+    case 'betas1': return [`\\frac{\\left(${p1} - ${p2}\\right)\\left(${vp(1, '\\beta-1')} - ${vp(2, '\\beta-1')}\\right)}{\\beta - 1}`, `(\\beta \\to 1\\text{: Jeffreys};\\ \\beta = 2\\text{: squared Euclidean})`];
+    case 'betas2': return [`\\frac{${vp(1, '\\beta')} + ${vp(2, '\\beta')} - \\left(${vp(1, '\\beta-1')} + ${vp(2, '\\beta-1')}\\right)\\left(\\frac{${vp(1, '\\beta')} + ${vp(2, '\\beta')}}{2}\\right)^{1/\\beta}}{\\beta - 1}`];
     case 'lorentzian': return [`\\ln\\left(1 + \\left|${p1} - ${p2}\\right|\\right)`];
   }
   return [];
@@ -510,7 +516,10 @@ function formulaTeX(meas: Measure, alpha: number): string[] {
 /** The measure's symbol as a TeX superscript on D. */
 function symbolTeX(sym: string): string {
   const map: Record<string, string> = { 'Jβ': '\\mathrm{J}\\beta', 'χ²': '\\chi^{2}', 'Pχ': '\\mathrm{P}\\chi^{2}', 'Nχ': '\\mathrm{N}\\chi^{2}', 'Aχ': '\\mathrm{A}\\chi^{2}', 'Vm²': '\\mathrm{Vm}^{2}' };
-  return map[sym] ?? `\\mathrm{${sym}}`;
+  if (map[sym]) return map[sym];
+  // Greek letters in a symbol as math, the rest upright: 'Aα' -> \mathrm{A}\alpha
+  return sym.split(/([αβ])/).filter(Boolean).map(c => (c === 'α' ? '\\alpha' : c === 'β' ? '\\beta' : `\\mathrm{${c}}`)).join('');
+
 }
 
 export const DIAL = { width: 300 };
@@ -720,8 +729,8 @@ function contributionList(m: Mixed, div: Result, x1: ArrayLike<number>, x2: Arra
   return o;
 }
 /** In place of the list when D is infinite: why, and how many types make it so, centred in the list's space. */
-function infiniteNote(meas: Measure, m: Mixed, x: number, yTop: number, yBottom: number): string[] {
-  const [inf1, inf2] = infiniteFor(meas);
+function infiniteNote(meas: Measure, alpha: number, m: Mixed, x: number, yTop: number, yBottom: number): string[] {
+  const [inf1, inf2] = infiniteFor(meas, alpha);
   const n1 = m.presence[0].reduce((a: number, v: number, k: number) => a + (v && !m.presence[1][k] ? 1 : 0), 0);
   const n2 = m.presence[1].reduce((a: number, v: number, k: number) => a + (v && !m.presence[0][k] ? 1 : 0), 0);
   const D = `D^{${symbolTeX(meas.symbol)}}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right)`;
@@ -736,21 +745,44 @@ function infiniteNote(meas: Measure, m: Mixed, x: number, yTop: number, yBottom:
   lines.push(['', 12], [here, 21], ['', 12], [t('The map shows the finite part: types'), 18], [t('found in both systems, and their contours.'), 18]);
   const gap = (sz: number) => sz * 1.7;
   const hTot = lines.reduce((a, [, sz]) => a + gap(sz), 0);
-  let y = (yTop + yBottom) / 2 - hTot / 2;
+  const burstH = 120;
+  let y = (yTop + yBottom) / 2 - (hTot + burstH) / 2;
   const o: string[] = [];
+  // a comic-book burst: the divergence has blown up
+  {
+    const bx = x, by = y + burstH / 2 - 6;
+    o.push(...burst(bx, by, 1));
+    o.push(tex('\\boldsymbol{\\infty}\\textbf{!}', bx, by + 14, { size: 40, anchor: 'middle', color: '#c0392b' }));
+    y += burstH;
+  }
   for (const [l, sz] of lines) { y += gap(sz); if (l) o.push(tex(l, x, y, { size: sz, anchor: 'middle', color: COLORS.note })); }
   return o;
+}
+
+/** A comic-book burst (the divergence has blown up), centred at (bx, by); scale 1 is 170 by 140 px. */
+function burst(bx: number, by: number, k: number): string[] {
+  const n = 14, R = 62 * k, r0 = 38 * k;
+  const pts = Array.from({ length: 2 * n }, (_, i) => {
+    const a = (i / (2 * n)) * 2 * Math.PI - Math.PI / 2 + (i % 4 === 1 ? 0.06 : 0), rr = i % 2 === 0 ? R * (i % 6 === 0 ? 1.12 : 1) : r0;
+    return `${(bx + rr * 1.35 * Math.cos(a)).toFixed(1)},${(by + rr * Math.sin(a)).toFixed(1)}`;
+  }).join(' ');
+  const inner = Array.from({ length: 2 * n }, (_, i) => {
+    const a = (i / (2 * n)) * 2 * Math.PI - Math.PI / 2 + Math.PI / (2 * n), rr = (i % 2 === 0 ? 40 : 27) * k;
+    return `${(bx + rr * 1.35 * Math.cos(a)).toFixed(1)},${(by + rr * Math.sin(a)).toFixed(1)}`;
+  }).join(' ');
+  return [`<polygon points="${pts}" fill="#ffd23f" stroke="#e4572e" stroke-width="${(3 * Math.sqrt(k)).toFixed(2)}" stroke-linejoin="round"/>`,
+    `<polygon points="${inner}" fill="#fff3b0" stroke="none"/>`];
 }
 
 /** The page y of the diamond's top point (depth 0, 0). */
 const top0Of = (Y: (a: number, b: number) => number) => Y(0, 0);
 
-/** Marks for the two lines of exclusive types (probabilities: on the p = 0 lines): a curly brace or a rounded patch
- *  just outside each line, with a short leader to "types exclusive to Ω1" (Ω2). Returns what goes under the cells
- *  (the patch) and over them (brace, leader, words). */
-function exclusiveMarks(style: 'brace' | 'patch' | 'none', which: [boolean, boolean], m: Mixed, d1: Float64Array, d2: Float64Array, axis: AxisMap,
-  L: number, s: number, X: (a: number, b: number) => number, Y: (a: number, b: number) => number): { under: string[]; over: string[] } {
+/** Marks for the lines of exclusive types (on the p = 0 lines) that make D infinite: a rounded patch under each line,
+ *  a leader to "types exclusive to Ω1" (Ω2) and a small burst. Returns what goes under the cells and over them. */
+function exclusiveMarks(style: 'patch' | 'none', which: [boolean, boolean], m: Mixed, d1: Float64Array, d2: Float64Array, axis: AxisMap,
+  L: number, s: number, X: (a: number, b: number) => number, Y: (a: number, b: number) => number): { under: string[]; over: string[]; leftY?: number } {
   const under: string[] = [], over: string[] = [];
+  let leftY: number | undefined;
   const Z = axis.zeroD;
   if (style === 'none' || Z === undefined) return { under, over };
   const cellOut = (Math.floor(Z / L) + 1) * L;          // outer edge of the cells on the zero line, in depth
@@ -766,21 +798,7 @@ function exclusiveMarks(style: 'brace' | 'patch' | 'none', which: [boolean, bool
     if (!(hi >= lo)) continue;
     lo = Math.floor(lo / L) * L; hi = (Math.floor(hi / L) + 1) * L;   // whole cells
     const pt = (dAlong: number, dOut: number) => (side === 0 ? [X(dAlong, dOut), Y(dAlong, dOut)] : [X(dOut, dAlong), Y(dOut, dAlong)]);
-    const runLen = Math.hypot(pt(hi, cellOut)[0] - pt(lo, cellOut)[0], pt(hi, cellOut)[1] - pt(lo, cellOut)[1]);
-    const word = `\\text{types exclusive to }\\Omega_{${side + 1}}`;
-    // local frame: x along the run (left: from lo down to hi at 45°; right: from hi up to lo at -45°), y outward
-    const [sx, sy] = side === 0 ? pt(lo, cellOut) : pt(hi, cellOut);
-    const rot = side === 0 ? 45 : -45;
-    const g = (body: string) => `<g transform="translate(${sx.toFixed(2)},${sy.toFixed(2)}) rotate(${rot})">${body}</g>`;
-    const gap = 4, h = 12;
-    // words below the map, under the run's lower (hapax) end: a vertical leader, a short elbow outward, then the words
-    const leader = (ex: number, ey: number) => {
-      const yT = Y(axis.maxD, axis.maxD) + 34, dir = side === 0 ? -1 : 1;
-      ex -= dir * 6;   // a little in from the cap, clear of the axis's 0 label
-      over.push(`<polyline points="${ex.toFixed(1)},${ey.toFixed(1)} ${ex.toFixed(1)},${yT} ${(ex + dir * 10).toFixed(1)},${yT}" fill="none" stroke="${COLORS.ink}" stroke-width="0.7"/>`);
-      over.push(tex(word, ex + dir * 14, yT + XMID * 14, { size: 14, anchor: side === 0 ? 'end' : 'start' }));
-    };
-    if (style === 'patch') {
+    {
       const r = 1.5 * L * s;   // a margin of about one cell on each side of the line of cells (Peter, 2026-12-31)
       const A = side === 0 ? pt(lo + L / 2, cellOut - L / 2) : pt(hi - L / 2, cellOut - L / 2);
       const B = side === 0 ? pt(hi - L / 2, cellOut - L / 2) : pt(lo + L / 2, cellOut - L / 2);
@@ -799,19 +817,17 @@ function exclusiveMarks(style: 'brace' | 'patch' | 'none', which: [boolean, bool
       const depth = (y - top0Of(Y)) * SQRT2 / s - axis.maxD;
       const xEdge = side === 0 ? X(depth, axis.maxD) : X(axis.maxD, depth);
       const x1 = xEdge + dir * 14;
-      over.push(`<line x1="${x0.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${COLORS.ink}" stroke-width="1"/>`);
+      // from the words, up and in at just under 45° (40°) to where it meets the patch's outer edge (Peter, 2026-12-31)
+      const th = 40 * Math.PI / 180, tt = Math.abs(x0 - x1) / (Math.cos(th) + Math.sin(th));
+      const xe = x1 - dir * tt * Math.cos(th), ye = y - tt * Math.sin(th);
+      over.push(`<line x1="${x1.toFixed(1)}" y1="${y.toFixed(1)}" x2="${xe.toFixed(1)}" y2="${ye.toFixed(1)}" stroke="${COLORS.ink}" stroke-width="1"/>`);
       over.push(tex(`\\textbf{types exclusive to }\\boldsymbol{\\Omega}_{\\boldsymbol{${side + 1}}}`, x1 + dir * 5, y + XMID * 18, { size: 18, anchor: side === 0 ? 'end' : 'start' }));
-    } else {
-      const H2 = h / 2, M = runLen / 2;
-      const brace = `M 0 ${gap} Q 0 ${gap + H2} ${H2} ${gap + H2} L ${M - H2} ${gap + H2} Q ${M} ${gap + H2} ${M} ${gap + h} `
-        + `Q ${M} ${gap + H2} ${M + H2} ${gap + H2} L ${runLen - H2} ${gap + H2} Q ${runLen} ${gap + H2} ${runLen} ${gap}`;
-      over.push(g(`<path d="${brace}" fill="none" stroke="${COLORS.ink}" stroke-width="1.1"/>`));
-      // the brace's lower end, in page coordinates
-      const t = (rot * Math.PI) / 180, lx = side === 0 ? runLen : 0, ly = gap;
-      leader(sx + lx * Math.cos(t) - ly * Math.sin(t), sy + lx * Math.sin(t) + ly * Math.cos(t) + 2);
+      // a little explosion at the outer end of the words (they are about 180 px wide at 18 pt)
+      over.push(...burst(x1 + dir * (5 + 180 + 30), y - 3, 0.3));
+      if (side === 0) leftY = y;
     }
   }
-  return { under, over };
+  return { under, over, leftY };
 }
 
 /** Presentation ranks: each block of tied ranks among types present in the system is replaced by a random

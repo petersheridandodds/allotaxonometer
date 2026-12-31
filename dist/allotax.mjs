@@ -35569,6 +35569,22 @@ function turbulencePartner(x, T, alpha, larger) {
 
 // src/measures.ts
 var atanPos = (v) => v === Infinity ? 1 : 2 / Math.PI * Math.atan(v);
+function linParam(tex2, plain, lo, hi, marks, def) {
+  const pos = (v) => (v - lo) / (hi - lo);
+  return {
+    tex: tex2,
+    plain,
+    lo,
+    hi,
+    pos,
+    marks,
+    stops: Array.from({ length: Math.round((hi - lo) * 12) + 1 }, (_, i) => lo + i / 12),
+    grid: Array.from({ length: 151 }, (_, i) => +(lo + (hi - lo) * i / 150).toFixed(4)),
+    peakTop: hi,
+    firstCanPeak: false,
+    default: def
+  };
+}
 var twelfths = (from, to) => Array.from({ length: Math.round((to - from) * 12) + 1 }, (_, i) => from + i / 12);
 var ALPHA_PARAM = {
   tex: "\\alpha",
@@ -36253,6 +36269,159 @@ var MEASURES = [
     effectiveAlpha: 0,
     term: (p, q) => p === q ? 0 : Math.min(p, q) === 0 ? Infinity : Math.abs(p - q) / Math.min(p, q),
     formula: () => "|v1 \u2212 v2| / min(v1, v2)"
+  },
+  // ---- Cichocki and Amari (2010, Entropy 12:1532) tunable families. Each keeps the paper's own parameter on its dial.
+  // Terms are the paper's per-type summands (each >= 0, 0 on the diagonal); limits at the singular values are taken exactly.
+  {
+    id: "amari",
+    asymmetric: true,
+    name: "\u03B1-Divergence (Amari)",
+    symbol: "A\u03B1",
+    basis: "probability",
+    tunable: true,
+    param: linParam("\\alpha", "\u03B1", -1, 2, [-1, 0, 1 / 2, 1, 2], 1 / 2),
+    // Eq. 6: (p^α q^(1−α) − α p + (α − 1) q) / (α(α − 1)); α → 1: KL(P‖Q), α → 0: KL(Q‖P); 2: Pearson/2, −1: Neyman/2,
+    // 1/2: 4 × squared Hellinger. Finite with exclusive types only for 0 < α < 1.
+    term(p, q, a) {
+      if (p === q) return 0;
+      if (Math.abs(a - 1) < 1e-9) return q === 0 ? Infinity : Math.max(0, xlogy(p, p / q) - p + q);
+      if (Math.abs(a) < 1e-9) return p === 0 ? Infinity : Math.max(0, xlogy(q, q / p) - q + p);
+      const v = (Math.pow(p, a) * Math.pow(q, 1 - a) - a * p + (a - 1) * q) / (a * (a - 1));
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => "(v1^\u03B1 v2^{1\u2212\u03B1} \u2212 \u03B1 v1 + (\u03B1 \u2212 1) v2) / (\u03B1(\u03B1 \u2212 1))"
+  },
+  {
+    id: "renyi",
+    asymmetric: true,
+    name: "\u03B1-R\xE9nyi Divergence",
+    symbol: "AR\u03B1",
+    basis: "probability",
+    tunable: true,
+    param: linParam("\\alpha", "\u03B1", -1, 2, [-1, 0, 1 / 2, 1, 2], 1 / 2),
+    // Eq. 28: log Σ p^α q^(1−α) / (α(α − 1)), a monotone function of the α-divergence's sum: ranks types like it.
+    term: (p, q, a) => MEASURES.find((m) => m.id === "amari").term(p, q, a),
+    value(x1, x2, a) {
+      if (Math.abs(a - 1) < 1e-9) return sum(x1, x2, (p, q) => p === 0 ? 0 : q === 0 ? Infinity : p * Math.log(p / q));
+      if (Math.abs(a) < 1e-9) return sum(x1, x2, (p, q) => q === 0 ? 0 : p === 0 ? Infinity : q * Math.log(q / p));
+      const S = sum(x1, x2, (p, q) => {
+        const v = Math.pow(p, a) * Math.pow(q, 1 - a);
+        return Number.isNaN(v) ? Infinity : v;
+      });
+      return Math.log(S) / (a * (a - 1));
+    },
+    formula: () => "\u03B1-divergence term"
+  },
+  {
+    id: "amari1",
+    name: "Symmetric \u03B1-Divergence (Type-1)",
+    symbol: "AS1",
+    basis: "probability",
+    tunable: true,
+    param: linParam("\\alpha", "\u03B1", -1, 1 / 2, [-1, -1 / 2, 0, 1 / 4, 1 / 2], 1 / 4),
+    // Eq. 38: (p^α − q^α)(p^(1−α) − q^(1−α)) / (α(1 − α)); symmetric under α ↔ 1 − α, so α ≤ 1/2 covers it.
+    // α → 0: Jeffreys; −1: symmetric χ²; 1/2: 4 × squared Hellinger. Finite with exclusive types only for 0 < α < 1.
+    term(p, q, a) {
+      if (p === q) return 0;
+      if (Math.abs(a) < 1e-9 || Math.abs(a - 1) < 1e-9) return p === 0 || q === 0 ? Infinity : (p - q) * Math.log(p / q);
+      const v = (Math.pow(p, a) - Math.pow(q, a)) * (Math.pow(p, 1 - a) - Math.pow(q, 1 - a)) / (a * (1 - a));
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => "(v1^\u03B1 \u2212 v2^\u03B1)(v1^{1\u2212\u03B1} \u2212 v2^{1\u2212\u03B1}) / (\u03B1(1 \u2212 \u03B1))"
+  },
+  {
+    id: "amarim1",
+    asymmetric: true,
+    name: "Modified \u03B1-Divergence (to the mixture)",
+    symbol: "Am1",
+    basis: "probability",
+    tunable: true,
+    param: linParam("\\alpha", "\u03B1", -1, 2, [-1, 0, 1 / 2, 1, 2], 1 / 2),
+    // Eq. 30: D_A(P ‖ M), M = (P + Q)/2: (m((p/m)^α − 1) − α(p − m)) / (α(α − 1)). Finite for α > 0.
+    term(p, q, a) {
+      if (p === q) return 0;
+      const m = 0.5 * (p + q);
+      if (Math.abs(a - 1) < 1e-9) return Math.max(0, xlogy(p, p / m) - p + m);
+      if (Math.abs(a) < 1e-9) return p === 0 ? Infinity : Math.max(0, xlogy(m, m / p) + p - m);
+      const v = (Math.pow(p, a) * Math.pow(m, 1 - a) - m - a * (p - m)) / (a * (a - 1));
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => ""
+  },
+  {
+    id: "amarim2",
+    asymmetric: true,
+    name: "Adjoint Modified \u03B1-Divergence (from the mixture)",
+    symbol: "Am2",
+    basis: "probability",
+    tunable: true,
+    param: linParam("\\alpha", "\u03B1", -1, 2, [-1, 0, 1 / 2, 1, 2], 0),
+    // Eq. 31: D_A(M ‖ P): (p((m/p)^α − 1) + α(p − m)) / (α(α − 1)); α → 0: relative JSD (the K divergence),
+    // −1: triangular/4, 1: relative arithmetic-geometric/2, 2: Neyman/8. Finite for α < 1.
+    term(p, q, a) {
+      if (p === q) return 0;
+      const m = 0.5 * (p + q);
+      if (Math.abs(a) < 1e-9) return Math.max(0, xlogy(p, p / m) - p + m);
+      if (Math.abs(a - 1) < 1e-9) return p === 0 ? Infinity : Math.max(0, xlogy(m, m / p) + p - m);
+      const v = (Math.pow(p, 1 - a) * Math.pow(m, a) - p + a * (p - m)) / (a * (a - 1));
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => ""
+  },
+  {
+    id: "betadiv",
+    asymmetric: true,
+    name: "\u03B2-Divergence (Basu, Eguchi)",
+    symbol: "B\u03B2",
+    basis: "probability",
+    tunable: true,
+    param: linParam("\\beta", "\u03B2", 0, 4, [0, 1 / 2, 1, 2, 3, 4], 1),
+    // Eq. 47: p (p^(β−1) − q^(β−1))/(β − 1) − (p^β − q^β)/β; β → 1: KL(P‖Q), β → 0: Itakura-Saito, 2: half squared
+    // Euclidean. Near the diagonal it behaves like PTD at α = β/2. Finite with exclusive types for β > 1.
+    term(p, q, b) {
+      if (p === q) return 0;
+      if (Math.abs(b - 1) < 1e-9) return q === 0 ? Infinity : Math.max(0, xlogy(p, p / q) - p + q);
+      if (Math.abs(b) < 1e-9) return p === 0 || q === 0 ? Infinity : Math.max(0, p / q - Math.log(p / q) - 1);
+      const qb1 = Math.pow(q, b - 1), pq = p === 0 ? 0 : p * qb1;
+      const v = (Math.pow(p, b) - pq) / (b - 1) - (Math.pow(p, b) - Math.pow(q, b)) / b;
+      return Number.isNaN(v) || !Number.isFinite(pq) ? Infinity : Math.max(0, v);
+    },
+    formula: () => ""
+  },
+  {
+    id: "betas1",
+    name: "Symmetric \u03B2-Divergence (Type-1)",
+    symbol: "BS1",
+    basis: "probability",
+    tunable: true,
+    param: linParam("\\beta", "\u03B2", 0, 4, [0, 1 / 2, 1, 2, 3, 4], 3 / 2),
+    // (p − q)(p^(β−1) − q^(β−1)) / (β − 1); β → 1: Jeffreys, 0: symmetric χ², 2: squared Euclidean. Finite for β > 1.
+    term(p, q, b) {
+      if (p === q) return 0;
+      if (Math.abs(b - 1) < 1e-9) return p === 0 || q === 0 ? Infinity : (p - q) * Math.log(p / q);
+      const v = (p - q) * (Math.pow(p, b - 1) - Math.pow(q, b - 1)) / (b - 1);
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => ""
+  },
+  {
+    id: "betas2",
+    name: "Symmetric \u03B2-Divergence (Type-2)",
+    symbol: "BS2",
+    basis: "probability",
+    tunable: true,
+    param: linParam("\\beta", "\u03B2", 0, 4, [0, 1 / 2, 1, 2, 3, 4], 2),
+    // Eq. 69: (p^β + q^β − (p^(β−1) + q^(β−1)) ((p^β + q^β)/2)^(1/β)) / (β − 1). Finite with exclusive types for β > 1.
+    term(p, q, b) {
+      if (p === q) return 0;
+      const f = (c) => {
+        const s = Math.pow(p, c) + Math.pow(q, c);
+        return (s - (Math.pow(p, c - 1) + Math.pow(q, c - 1)) * Math.pow(s / 2, 1 / c)) / (c - 1);
+      };
+      const v = Math.abs(b - 1) < 1e-6 ? 0.5 * (f(1 - 1e-4) + f(1 + 1e-4)) : f(b);
+      return Number.isNaN(v) ? Infinity : Math.max(0, v);
+    },
+    formula: () => ""
   }
 ];
 var measureById = (id) => {
@@ -36774,7 +36943,7 @@ function allotaxonograph(m, settings) {
       c.members.push(k);
     } else cells.set(key, { i, j, n: 1, members: [k] });
   }
-  const markStyle = Number.isFinite(div.D) ? "none" : S.exclusiveMark ?? "patch";
+  const markStyle = Number.isFinite(div.D) ? "none" : "patch";
   const marks = exclusiveMarks(markStyle, infiniteFor(meas, alpha), m, d1, d2, axis, S.cellLength, s, X, Y);
   out.push(...marks.under);
   let maxCount = 1;
@@ -36816,7 +36985,7 @@ function allotaxonograph(m, settings) {
       const fill = mix(COLORS.ink, COLORS.bg, (1 - el[k] / maxEl) * S.labelFade);
       const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
       const lab = textTeX(trunc(m.types[k]));
-      const off = 7 + (excl && markStyle === "brace" && axis.zeroD !== void 0 ? 16 : 0);
+      const off = 7 + 0;
       if (excl) out.push(triangle(px + side * (off + texWidth(lab, 15) + 10), yc + 5 - XMID * 15, side, fill));
       out.push(tex(lab, px + side * off, yc + 5, { size: 15, anchor: side < 0 ? "end" : "start", color: fill, attrs: `class="label" data-k="${k}"`, plain: trunc(m.types[k]) }));
     }
@@ -36839,10 +37008,10 @@ function allotaxonograph(m, settings) {
   out.push(tex(`\\Omega_{2}\\text{: }${textTeX(S.system2Name)}`, cx + 12, top0 - 14, { size: 19, anchor: "start" }));
   out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30, spread ? spread.peaks : []));
   if (spread) out.push(...spreadPlot(spread, alpha, meas.param, cx + 252, top0 + 32, 228, 165));
-  out.push(...countLegend(22, H - 330, maxLog));
+  out.push(...countLegend(22, Math.max(H - 330, (marks.leftY ?? -Infinity) + 36), maxLog));
   out.push(...balances(m, cx + 410, H - 82, typePlural));
   if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === "split", H - 82 + 2 * 26 + 7));
-  else out.push(...infiniteNote(meas, m, 1275, 20, H - 82 + 2 * 26 + 7));
+  else out.push(...infiniteNote(meas, alpha, m, 1275, 20, H - 82 + 2 * 26 + 7));
   out.push("</svg>");
   return out.join("\n");
 }
@@ -37054,6 +37223,22 @@ function formulaTeX(meas, alpha) {
       return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{\\min\\left(${p1},\\, ${p2}\\right)^{2}}`];
     case "vicwh":
       return [`\\frac{\\left|${p1} - ${p2}\\right|}{\\min\\left(${p1},\\, ${p2}\\right)}`];
+    case "amari":
+      return [`\\frac{${vp(1, "\\alpha")} ${vp(2, "1-\\alpha")} - \\alpha ${p1} + (\\alpha - 1) ${p2}}{\\alpha(\\alpha-1)}`, `(\\alpha \\to 1\\text{: KL}(\\Omega_{1} \\,\\|\\, \\Omega_{2});\\ \\alpha \\to 0\\text{: KL}(\\Omega_{2} \\,\\|\\, \\Omega_{1}))`];
+    case "renyi":
+      return [formulaTeX(measureById("amari"), alpha)[0], `D = \\frac{1}{\\alpha(\\alpha-1)} \\ln \\sum_{\\tau} ${vp(1, "\\alpha")} ${vp(2, "1-\\alpha")}`];
+    case "amari1":
+      return [`\\frac{\\left(${vp(1, "\\alpha")} - ${vp(2, "\\alpha")}\\right)\\left(${vp(1, "1-\\alpha")} - ${vp(2, "1-\\alpha")}\\right)}{\\alpha(1-\\alpha)}`, `(\\alpha \\to 0\\text{: Jeffreys};\\ \\alpha = -1\\text{: symmetric } \\chi^{2})`];
+    case "amarim1":
+      return [`\\frac{m_{\\tau}\\left[\\left(${p1}/m_{\\tau}\\right)^{\\alpha} - 1\\right] - \\alpha\\left(${p1} - m_{\\tau}\\right)}{\\alpha(\\alpha-1)}`, mDef];
+    case "amarim2":
+      return [`\\frac{${p1}\\left[\\left(m_{\\tau}/${p1}\\right)^{\\alpha} - 1\\right] + \\alpha\\left(${p1} - m_{\\tau}\\right)}{\\alpha(\\alpha-1)}`, `${mDef}\\quad (\\alpha \\to 0\\text{: K divergence})`];
+    case "betadiv":
+      return [`${p1} \\frac{${vp(1, "\\beta-1")} - ${vp(2, "\\beta-1")}}{\\beta - 1} - \\frac{${vp(1, "\\beta")} - ${vp(2, "\\beta")}}{\\beta}`, `(\\beta \\to 1\\text{: KL};\\ \\beta \\to 0\\text{: Itakura-Saito})`];
+    case "betas1":
+      return [`\\frac{\\left(${p1} - ${p2}\\right)\\left(${vp(1, "\\beta-1")} - ${vp(2, "\\beta-1")}\\right)}{\\beta - 1}`, `(\\beta \\to 1\\text{: Jeffreys};\\ \\beta = 2\\text{: squared Euclidean})`];
+    case "betas2":
+      return [`\\frac{${vp(1, "\\beta")} + ${vp(2, "\\beta")} - \\left(${vp(1, "\\beta-1")} + ${vp(2, "\\beta-1")}\\right)\\left(\\frac{${vp(1, "\\beta")} + ${vp(2, "\\beta")}}{2}\\right)^{1/\\beta}}{\\beta - 1}`];
     case "lorentzian":
       return [`\\ln\\left(1 + \\left|${p1} - ${p2}\\right|\\right)`];
   }
@@ -37061,7 +37246,8 @@ function formulaTeX(meas, alpha) {
 }
 function symbolTeX(sym) {
   const map = { "J\u03B2": "\\mathrm{J}\\beta", "\u03C7\xB2": "\\chi^{2}", "P\u03C7": "\\mathrm{P}\\chi^{2}", "N\u03C7": "\\mathrm{N}\\chi^{2}", "A\u03C7": "\\mathrm{A}\\chi^{2}", "Vm\xB2": "\\mathrm{Vm}^{2}" };
-  return map[sym] ?? `\\mathrm{${sym}}`;
+  if (map[sym]) return map[sym];
+  return sym.split(/([αβ])/).filter(Boolean).map((c) => c === "\u03B1" ? "\\alpha" : c === "\u03B2" ? "\\beta" : `\\mathrm{${c}}`).join("");
 }
 var DIAL = { width: 300 };
 var PEAK_COLOR = "#d0312d";
@@ -37272,8 +37458,8 @@ function contributionList(m, div, x1, x2, topN, axisX, y0, trunc, split, bottomY
   o.push(tex(`${(100 * sR / tot).toFixed(1)}\\%`, axisX + 3, yBar, { size: 15 }));
   return o;
 }
-function infiniteNote(meas, m, x, yTop, yBottom) {
-  const [inf1, inf2] = infiniteFor(meas);
+function infiniteNote(meas, alpha, m, x, yTop, yBottom) {
+  const [inf1, inf2] = infiniteFor(meas, alpha);
   const n1 = m.presence[0].reduce((a, v, k) => a + (v && !m.presence[1][k] ? 1 : 0), 0);
   const n2 = m.presence[1].reduce((a, v, k) => a + (v && !m.presence[0][k] ? 1 : 0), 0);
   const D = `D^{${symbolTeX(meas.symbol)}}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right)`;
@@ -37287,17 +37473,40 @@ function infiniteNote(meas, m, x, yTop, yBottom) {
   lines.push(["", 12], [here, 21], ["", 12], [t("The map shows the finite part: types"), 18], [t("found in both systems, and their contours."), 18]);
   const gap = (sz) => sz * 1.7;
   const hTot = lines.reduce((a, [, sz]) => a + gap(sz), 0);
-  let y = (yTop + yBottom) / 2 - hTot / 2;
+  const burstH = 120;
+  let y = (yTop + yBottom) / 2 - (hTot + burstH) / 2;
   const o = [];
+  {
+    const bx = x, by = y + burstH / 2 - 6;
+    o.push(...burst(bx, by, 1));
+    o.push(tex("\\boldsymbol{\\infty}\\textbf{!}", bx, by + 14, { size: 40, anchor: "middle", color: "#c0392b" }));
+    y += burstH;
+  }
   for (const [l, sz] of lines) {
     y += gap(sz);
     if (l) o.push(tex(l, x, y, { size: sz, anchor: "middle", color: COLORS.note }));
   }
   return o;
 }
+function burst(bx, by, k) {
+  const n = 14, R = 62 * k, r0 = 38 * k;
+  const pts = Array.from({ length: 2 * n }, (_, i) => {
+    const a = i / (2 * n) * 2 * Math.PI - Math.PI / 2 + (i % 4 === 1 ? 0.06 : 0), rr = i % 2 === 0 ? R * (i % 6 === 0 ? 1.12 : 1) : r0;
+    return `${(bx + rr * 1.35 * Math.cos(a)).toFixed(1)},${(by + rr * Math.sin(a)).toFixed(1)}`;
+  }).join(" ");
+  const inner = Array.from({ length: 2 * n }, (_, i) => {
+    const a = i / (2 * n) * 2 * Math.PI - Math.PI / 2 + Math.PI / (2 * n), rr = (i % 2 === 0 ? 40 : 27) * k;
+    return `${(bx + rr * 1.35 * Math.cos(a)).toFixed(1)},${(by + rr * Math.sin(a)).toFixed(1)}`;
+  }).join(" ");
+  return [
+    `<polygon points="${pts}" fill="#ffd23f" stroke="#e4572e" stroke-width="${(3 * Math.sqrt(k)).toFixed(2)}" stroke-linejoin="round"/>`,
+    `<polygon points="${inner}" fill="#fff3b0" stroke="none"/>`
+  ];
+}
 var top0Of = (Y) => Y(0, 0);
 function exclusiveMarks(style, which, m, d1, d2, axis, L, s, X, Y) {
   const under = [], over = [];
+  let leftY;
   const Z = axis.zeroD;
   if (style === "none" || Z === void 0) return { under, over };
   const cellOut = (Math.floor(Z / L) + 1) * L;
@@ -37314,19 +37523,7 @@ function exclusiveMarks(style, which, m, d1, d2, axis, L, s, X, Y) {
     lo = Math.floor(lo / L) * L;
     hi = (Math.floor(hi / L) + 1) * L;
     const pt = (dAlong, dOut) => side === 0 ? [X(dAlong, dOut), Y(dAlong, dOut)] : [X(dOut, dAlong), Y(dOut, dAlong)];
-    const runLen = Math.hypot(pt(hi, cellOut)[0] - pt(lo, cellOut)[0], pt(hi, cellOut)[1] - pt(lo, cellOut)[1]);
-    const word = `\\text{types exclusive to }\\Omega_{${side + 1}}`;
-    const [sx, sy] = side === 0 ? pt(lo, cellOut) : pt(hi, cellOut);
-    const rot = side === 0 ? 45 : -45;
-    const g = (body) => `<g transform="translate(${sx.toFixed(2)},${sy.toFixed(2)}) rotate(${rot})">${body}</g>`;
-    const gap = 4, h = 12;
-    const leader = (ex, ey) => {
-      const yT = Y(axis.maxD, axis.maxD) + 34, dir = side === 0 ? -1 : 1;
-      ex -= dir * 6;
-      over.push(`<polyline points="${ex.toFixed(1)},${ey.toFixed(1)} ${ex.toFixed(1)},${yT} ${(ex + dir * 10).toFixed(1)},${yT}" fill="none" stroke="${COLORS.ink}" stroke-width="0.7"/>`);
-      over.push(tex(word, ex + dir * 14, yT + XMID * 14, { size: 14, anchor: side === 0 ? "end" : "start" }));
-    };
-    if (style === "patch") {
+    {
       const r = 1.5 * L * s;
       const A = side === 0 ? pt(lo + L / 2, cellOut - L / 2) : pt(hi - L / 2, cellOut - L / 2);
       const B = side === 0 ? pt(hi - L / 2, cellOut - L / 2) : pt(lo + L / 2, cellOut - L / 2);
@@ -37345,17 +37542,15 @@ function exclusiveMarks(style, which, m, d1, d2, axis, L, s, X, Y) {
       const depth = (y - top0Of(Y)) * SQRT2 / s - axis.maxD;
       const xEdge = side === 0 ? X(depth, axis.maxD) : X(axis.maxD, depth);
       const x1 = xEdge + dir * 14;
-      over.push(`<line x1="${x0.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${COLORS.ink}" stroke-width="1"/>`);
+      const th = 40 * Math.PI / 180, tt = Math.abs(x0 - x1) / (Math.cos(th) + Math.sin(th));
+      const xe = x1 - dir * tt * Math.cos(th), ye = y - tt * Math.sin(th);
+      over.push(`<line x1="${x1.toFixed(1)}" y1="${y.toFixed(1)}" x2="${xe.toFixed(1)}" y2="${ye.toFixed(1)}" stroke="${COLORS.ink}" stroke-width="1"/>`);
       over.push(tex(`\\textbf{types exclusive to }\\boldsymbol{\\Omega}_{\\boldsymbol{${side + 1}}}`, x1 + dir * 5, y + XMID * 18, { size: 18, anchor: side === 0 ? "end" : "start" }));
-    } else {
-      const H2 = h / 2, M = runLen / 2;
-      const brace = `M 0 ${gap} Q 0 ${gap + H2} ${H2} ${gap + H2} L ${M - H2} ${gap + H2} Q ${M} ${gap + H2} ${M} ${gap + h} Q ${M} ${gap + H2} ${M + H2} ${gap + H2} L ${runLen - H2} ${gap + H2} Q ${runLen} ${gap + H2} ${runLen} ${gap}`;
-      over.push(g(`<path d="${brace}" fill="none" stroke="${COLORS.ink}" stroke-width="1.1"/>`));
-      const t = rot * Math.PI / 180, lx = side === 0 ? runLen : 0, ly = gap;
-      leader(sx + lx * Math.cos(t) - ly * Math.sin(t), sy + lx * Math.sin(t) + ly * Math.cos(t) + 2);
+      over.push(...burst(x1 + dir * (5 + 180 + 30), y - 3, 0.3));
+      if (side === 0) leftY = y;
     }
   }
-  return { under, over };
+  return { under, over, leftY };
 }
 function spreadTies(ranks, counts, seed) {
   const n = ranks.length, out = new Float64Array(n);
@@ -37448,22 +37643,6 @@ function svgsToPdf(svgs, out, chrome) {
   ], { stdio: "ignore" });
   rmSync(dir, { recursive: true, force: true });
 }
-var USAGE = `allotax: allotaxonographs from the command line.
-
-  allotax <system1> <system2> [options]
-
-Inputs: one type per line, "type<TAB or comma>count" (a header line is skipped).
-Options:
-  --measure <id>      an id from the list below            (default ptd)
-  --alpha <a>         the instrument's parameter (alpha, or beta for beta): e.g. 1/3, 0.75, inf,
-                      star (= alpha_{*,1}), star2, ...   (default 1/3 for RTD/PTD, 1 for beta, 0 for alpha2)
-  --sweep             flipbook: one page per dial stop (PDF only)
-  --names "A|B"       system names                 (default: file names)
-  --type <word>       type name, e.g. word         (default type)
-  --theme <t>         light (cream) or dark          (default light)
-  --mark <m>          exclusive types: patch, brace or none (default patch)
-  -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)
-  --chrome <path>     browser used to print PDFs   (default: found automatically)`;
 function main() {
   const { pos, opt } = parseArgs(process.argv.slice(2));
   if (opt.help || pos.length !== 2) {
@@ -37481,8 +37660,7 @@ function main() {
     system1Name: names[0],
     system2Name: names[1],
     typeName: opt.type ?? "type",
-    theme: opt.theme ?? "light",
-    exclusiveMark: opt.mark ?? "patch"
+    theme: opt.theme ?? "light"
   };
   const [x1, x2] = values(m, meas.basis);
   const totals = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
