@@ -35699,7 +35699,7 @@ function values(m, basis) {
   if (basis === "rank") return [m.ranks[0].map((r) => 1 / r), m.ranks[1].map((r) => 1 / r)];
   const norm = (p) => {
     const s = p.reduce((a, b) => a + b, 0);
-    return p.map((v) => v / s);
+    return Math.abs(s - 1) < 1e-9 ? p.slice() : p.map((v) => v / s);
   };
   return [norm(m.probs[0]), norm(m.probs[1])];
 }
@@ -35930,7 +35930,8 @@ var MEASURES = [
     basis: "probability",
     tunable: false,
     effectiveAlpha: Infinity,
-    term: (p, q) => p === q ? 0 : Math.max(p, q),
+    // equal probabilities count 0, as in PTD at α = ∞; 'equal' allows for rounding (renormalized p can differ by 1e-16)
+    term: (p, q) => Math.abs(p - q) <= 1e-9 * Math.max(p, q) ? 0 : Math.max(p, q),
     formula: () => "max(v1, v2)",
     note: "Per-type term max(p, q), as PTD at \u03B1 = \u221E. Types equal in both systems count 0 here (Motyka counts them, so its minimum is 1/2)."
   },
