@@ -30,12 +30,14 @@ let alpha = 1 / 3;
   const groups = new Map<string, HTMLOptGroupElement>();
   for (const m of MEASURES) {
     const [i1, i2] = infiniteFor(m);
-    const key = m.tunable ? 'Tunable' : i1 || i2 ? 'Infinite when a type is in one system only' : m.asymmetric ? 'Asymmetric' : `α = ${fmtAlpha(m.effectiveAlpha ?? NaN)}`;
+    const key = m.tunable ? 'Tunable' : i1 || i2 ? 'Infinite when a type is in one system only' : m.asymmetric ? 'Asymmetric' : `α ${m.approxAlpha ? '≈' : '='} ${fmtAlpha(m.effectiveAlpha ?? NaN)}`;
     if (!groups.has(key)) { const g = document.createElement('optgroup'); g.label = key; groups.set(key, g); measureSel.appendChild(g); }
     groups.get(key)!.appendChild(new Option(measureLabel(m, fmtAlpha) + (m.asymmetric ? ', asymmetric' : ''), m.id));
   }
   // fixed-α groups alphabetical, so readers can find the measure they know
   for (const [k, g] of groups) if (k !== 'Tunable') [...g.children].sort((x, y) => x.textContent!.localeCompare(y.textContent!)).forEach(o => g.appendChild(o));
+  // exact before approximate: α = x ahead of α ≈ x
+  for (const [k, g] of groups) if (k.includes('≈')) { const e = groups.get(k.replace('≈', '=')); if (e) measureSel.insertBefore(e, g); }
   measureSel.value = 'ptd';
 }
 

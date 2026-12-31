@@ -84,7 +84,7 @@ export function textEscape(s: string): string {
 }
 
 const GREEK: Record<string, string> = {
-  'α': '\\alpha', 'β': '\\beta', 'χ': '\\chi', 'δ': '\\delta', 'Ω': '\\Omega', '∞': '\\infty', '²': '^{2}', '∗': '_{\\ast}', '−': '-',
+  'α': '\\alpha', 'β': '\\beta', 'χ': '\\chi', 'δ': '\\delta', 'Ω': '\\Omega', '∞': '\\infty', '²': '^{2}', '∗': '_{\\ast}', '−': '-', '≈': '\\approx', '=': '=',
 };
 
 /** Plain prose with the odd Greek letter (an instrument's name, a note) as TeX: text runs in \text{...}, Greek as math.
@@ -106,7 +106,7 @@ export function prose(s: string, bold = false): string {
 export const textTeX = (s: string) => `\\text{${textEscape(s)}}`;
 
 const PLAIN: Record<string, string> = {
-  alpha: 'α', beta: 'β', chi: 'χ', delta: 'δ', tau: 'τ', Omega: 'Ω', infty: '∞', ast: '∗', times: '×', propto: '∝', sum: 'Σ',
+  alpha: 'α', beta: 'β', chi: 'χ', delta: 'δ', tau: 'τ', Omega: 'Ω', infty: '∞', approx: '≈', ast: '∗', times: '×', propto: '∝', sum: 'Σ',
   rightleftharpoons: '⇌', Leftrightarrow: '⇔', '|': '‖', max: 'max', ln: 'ln', left: '', right: '', mathrm: '', text: '', textbf: '',
   boldsymbol: '', tfrac: '', frac: '', backslash: '\\',
 };

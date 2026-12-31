@@ -35796,6 +35796,7 @@ var MEASURES = [
   },
   {
     id: "jsd",
+    approxAlpha: true,
     name: "Jensen-Shannon Divergence",
     symbol: "JS",
     basis: "probability",
@@ -35827,6 +35828,7 @@ var MEASURES = [
   },
   {
     id: "chi2",
+    approxAlpha: true,
     name: "Triangular \u03C7\xB2 Divergence",
     symbol: "\u03C7\xB2",
     basis: "probability",
@@ -35837,6 +35839,7 @@ var MEASURES = [
   },
   {
     id: "maxchi2",
+    approxAlpha: true,
     name: "Vicissitude \u03C7\xB2 (max-normalized)",
     symbol: "V",
     basis: "probability",
@@ -36059,6 +36062,7 @@ var MEASURES = [
   },
   {
     id: "topsoe",
+    approxAlpha: true,
     name: "Tops\xF8e Divergence",
     symbol: "To",
     basis: "probability",
@@ -36079,6 +36083,7 @@ var MEASURES = [
   },
   {
     id: "harmonic",
+    approxAlpha: true,
     name: "Harmonic Mean Distance",
     symbol: "HM",
     basis: "probability",
@@ -36091,6 +36096,7 @@ var MEASURES = [
   },
   {
     id: "probchi2",
+    approxAlpha: true,
     name: "Probabilistic Symmetric \u03C7\xB2 Divergence",
     symbol: "PS",
     basis: "probability",
@@ -36118,6 +36124,7 @@ var MEASURES = [
   // Terms written so each is >= 0 and 0 on the diagonal (KL and K add -p + q, which sums to 0 over types).
   {
     id: "kdiv",
+    approxAlpha: true,
     asymmetric: true,
     name: "K Divergence",
     symbol: "Kd",
@@ -36131,6 +36138,7 @@ var MEASURES = [
   },
   {
     id: "kl",
+    approxAlpha: true,
     asymmetric: true,
     name: "Kullback-Leibler Divergence",
     symbol: "KL",
@@ -36144,6 +36152,7 @@ var MEASURES = [
   },
   {
     id: "pearson",
+    approxAlpha: true,
     asymmetric: true,
     name: "Pearson \u03C7\xB2 Divergence",
     symbol: "P\u03C7",
@@ -36156,6 +36165,7 @@ var MEASURES = [
   },
   {
     id: "neyman",
+    approxAlpha: true,
     asymmetric: true,
     name: "Neyman \u03C7\xB2 Divergence",
     symbol: "N\u03C7",
@@ -36168,6 +36178,7 @@ var MEASURES = [
   },
   {
     id: "jeffreys",
+    approxAlpha: true,
     name: "Jeffreys Divergence",
     symbol: "J",
     basis: "probability",
@@ -36179,6 +36190,7 @@ var MEASURES = [
   },
   {
     id: "addchi2",
+    approxAlpha: true,
     name: "Additive Symmetric \u03C7\xB2 Divergence",
     symbol: "A\u03C7",
     basis: "probability",
@@ -36189,6 +36201,7 @@ var MEASURES = [
   },
   {
     id: "kumarjohnson",
+    approxAlpha: true,
     name: "Kumar-Johnson Divergence",
     symbol: "KJ",
     basis: "probability",
@@ -36199,6 +36212,7 @@ var MEASURES = [
   },
   {
     id: "taneja",
+    approxAlpha: true,
     name: "Taneja Divergence",
     symbol: "TJ",
     basis: "probability",
@@ -36209,6 +36223,7 @@ var MEASURES = [
   },
   {
     id: "vicchi2",
+    approxAlpha: true,
     name: "Vicissitude \u03C7\xB2 (min-normalized)",
     symbol: "Vm",
     basis: "probability",
@@ -36278,7 +36293,7 @@ function partnerOf(meas, x, T, alpha, larger) {
   return 0.5 * (lo + hi);
 }
 function measureLabel(m, fmt) {
-  return m.tunable ? `${m.name} (tunable)` : m.effectiveAlpha !== void 0 ? `${m.name} (\u03B1=${fmt(m.effectiveAlpha)})` : m.name;
+  return m.tunable ? `${m.name} (tunable)` : m.effectiveAlpha !== void 0 ? `${m.name} (\u03B1${m.approxAlpha ? "\u2248" : "="}${fmt(m.effectiveAlpha)})` : m.name;
 }
 
 // src/spread.ts
@@ -36495,7 +36510,9 @@ var GREEK = {
   "\u221E": "\\infty",
   "\xB2": "^{2}",
   "\u2217": "_{\\ast}",
-  "\u2212": "-"
+  "\u2212": "-",
+  "\u2248": "\\approx",
+  "=": "="
 };
 function prose(s, bold = false) {
   let out = "", run = "";
@@ -36524,6 +36541,7 @@ var PLAIN = {
   tau: "\u03C4",
   Omega: "\u03A9",
   infty: "\u221E",
+  approx: "\u2248",
   ast: "\u2217",
   times: "\xD7",
   propto: "\u221D",

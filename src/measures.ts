@@ -17,6 +17,8 @@ export interface Measure {
   tunable: boolean;             // has a parameter alpha
   /** For fixed measures: the PTD alpha they behave like near the diagonal (Cha 2007 classification). */
   effectiveAlpha?: number;
+  /** The effective alpha holds only near the diagonal (the ordering of types is close to PTD's, not the same): shown as α≈. */
+  approxAlpha?: boolean;
   /** Tunable measures: the parameter, its range and dial scale. */
   param?: Param;
   /** The term depends only on the ratio x1/x2 (at every alpha, or at alpha = 0 for RTD/PTD): contours are the
@@ -226,7 +228,7 @@ export const MEASURES: Measure[] = [
     note: 'Every exclusive type contributes the maximum, 1.',
   },
   {
-    id: 'jsd', name: 'Jensen-Shannon Divergence', symbol: 'JS', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'jsd', approxAlpha: true, name: 'Jensen-Shannon Divergence', symbol: 'JS', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     note: 'Normalized so disjoint systems give 1 (that is, divided by ln 2).',
     term(p, q) {
       const m = 0.5 * (p + q);
@@ -242,11 +244,11 @@ export const MEASURES: Measure[] = [
     formula: () => '(√v1 − √v2)^{2}',
     note: 'Also called the squared-chord distance.',
   },  {
-    id: 'chi2', name: 'Triangular χ² Divergence', symbol: 'χ²', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'chi2', approxAlpha: true, name: 'Triangular χ² Divergence', symbol: 'χ²', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q)),
     formula: () => '(v1 − v2)^{2} / (v1 + v2)',
   },  {
-    id: 'maxchi2', name: 'Vicissitude χ² (max-normalized)', symbol: 'V', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'maxchi2', approxAlpha: true, name: 'Vicissitude χ² (max-normalized)', symbol: 'V', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p === q ? 0 : (p - q) ** 2 / Math.max(p, q)),
     formula: () => '(v1 − v2)^{2} / max(v1, v2)',
   },
@@ -346,19 +348,19 @@ export const MEASURES: Measure[] = [
     formula: () => '(√v1 − √v2)^{2}',
     note: 'The square root of the squared-chord sum. Ranks types like Hellinger.',
   },  {
-    id: 'topsoe', name: 'Topsøe Divergence', symbol: 'To', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'topsoe', approxAlpha: true, name: 'Topsøe Divergence', symbol: 'To', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term(p, q) { const m = 0.5 * (p + q); if (m === 0) return 0; const v = xlogy(p, p / m) + xlogy(q, q / m); return v > 0 ? v : 0; },
     value: (x1, x2) => sum(x1, x2, (p, q) => { const m = 0.5 * (p + q); return m === 0 ? 0 : xlogy(p, p / m) + xlogy(q, q / m); }),
     formula: () => 'v1 ln(v1/m) + v2 ln(v2/m),  m = (v1+v2)/2',
     note: 'Twice the Jensen-Shannon divergence (in nats).',
   },  {
-    id: 'harmonic', name: 'Harmonic Mean Distance', symbol: 'HM', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'harmonic', approxAlpha: true, name: 'Harmonic Mean Distance', symbol: 'HM', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q)),
     value: (x1, x2) => 1 - sum(x1, x2, (p, q) => (p + q === 0 ? 0 : (2 * p * q) / (p + q))),
     formula: () => '(v1 − v2)^{2} / (v1 + v2)',
     note: 'One minus Σ 2pq/(p + q), which is half the triangular χ² sum: ranks types like it.',
   },  {
-    id: 'probchi2', name: 'Probabilistic Symmetric χ² Divergence', symbol: 'PS', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'probchi2', approxAlpha: true, name: 'Probabilistic Symmetric χ² Divergence', symbol: 'PS', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q)),
     value: (x1, x2) => 2 * sum(x1, x2, (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q))),
     formula: () => '(v1 − v2)^{2} / (v1 + v2)',
@@ -373,46 +375,46 @@ export const MEASURES: Measure[] = [
   // ---- Asymmetric measures, and measures that are infinite as soon as one system has a type the other lacks (Cha 2007).
   // Terms written so each is >= 0 and 0 on the diagonal (KL and K add -p + q, which sums to 0 over types).
   {
-    id: 'kdiv', asymmetric: true, name: 'K Divergence', symbol: 'Kd', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'kdiv', approxAlpha: true, asymmetric: true, name: 'K Divergence', symbol: 'Kd', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p + q === 0 ? 0 : Math.max(0, xlogy(p, (2 * p) / (p + q)) - (p - q) / 2)),
     value: (x1, x2) => sum(x1, x2, (p, q) => (p + q === 0 ? 0 : xlogy(p, (2 * p) / (p + q)))),
     formula: () => 'v1 ln(2 v1 / (v1 + v2))',
     note: 'Cha eq. 51: Kullback-Leibler from Ω1 to the mixture. Finite.',
   },  {
-    id: 'kl', asymmetric: true, name: 'Kullback-Leibler Divergence', symbol: 'KL', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'kl', approxAlpha: true, asymmetric: true, name: 'Kullback-Leibler Divergence', symbol: 'KL', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p === q ? 0 : q === 0 ? Infinity : Math.max(0, xlogy(p, p / q) - p + q)),
     value: (x1, x2) => sum(x1, x2, (p, q) => (p === 0 ? 0 : q === 0 ? Infinity : p * Math.log(p / q))),
     formula: () => 'v1 ln(v1 / v2)',
     note: 'Infinite whenever Ω1 has a type that Ω2 lacks.',
   },  {
-    id: 'pearson', asymmetric: true, name: 'Pearson χ² Divergence', symbol: 'Pχ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'pearson', approxAlpha: true, asymmetric: true, name: 'Pearson χ² Divergence', symbol: 'Pχ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p === q ? 0 : q === 0 ? Infinity : (p - q) ** 2 / q),
     formula: () => '(v1 − v2)^{2} / v2',
     note: 'Infinite whenever Ω1 has a type that Ω2 lacks.',
   },  {
-    id: 'neyman', asymmetric: true, name: 'Neyman χ² Divergence', symbol: 'Nχ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'neyman', approxAlpha: true, asymmetric: true, name: 'Neyman χ² Divergence', symbol: 'Nχ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p === q ? 0 : p === 0 ? Infinity : (p - q) ** 2 / p),
     formula: () => '(v1 − v2)^{2} / v1',
     note: 'Infinite whenever Ω2 has a type that Ω1 lacks.',
   },  {
-    id: 'jeffreys', name: 'Jeffreys Divergence', symbol: 'J', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'jeffreys', approxAlpha: true, name: 'Jeffreys Divergence', symbol: 'J', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p === q ? 0 : p === 0 || q === 0 ? Infinity : (p - q) * Math.log(p / q)),
     formula: () => '(v1 − v2) ln(v1 / v2)',
     note: 'Symmetrized Kullback-Leibler. Infinite with any exclusive type.',
   },  {
-    id: 'addchi2', name: 'Additive Symmetric χ² Divergence', symbol: 'Aχ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'addchi2', approxAlpha: true, name: 'Additive Symmetric χ² Divergence', symbol: 'Aχ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p === q ? 0 : p === 0 || q === 0 ? Infinity : ((p - q) ** 2 * (p + q)) / (p * q)),
     formula: () => '(v1 − v2)^{2} (v1 + v2) / (v1 v2)',
   },  {
-    id: 'kumarjohnson', name: 'Kumar-Johnson Divergence', symbol: 'KJ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'kumarjohnson', approxAlpha: true, name: 'Kumar-Johnson Divergence', symbol: 'KJ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p === q ? 0 : p === 0 || q === 0 ? Infinity : (p * p - q * q) ** 2 / (2 * (p * q) ** 1.5)),
     formula: () => '(v1^2 − v2^2)^{2} / (2 (v1 v2)^{3/2})',
   },  {
-    id: 'taneja', name: 'Taneja Divergence', symbol: 'TJ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'taneja', approxAlpha: true, name: 'Taneja Divergence', symbol: 'TJ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p === q ? 0 : p === 0 || q === 0 ? Infinity : Math.max(0, 0.5 * (p + q) * Math.log((p + q) / (2 * Math.sqrt(p * q))))),
     formula: () => '(v1 + v2)/2 ln((v1 + v2) / (2 √(v1 v2)))',
   },  {
-    id: 'vicchi2', name: 'Vicissitude χ² (min-normalized)', symbol: 'Vm', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    id: 'vicchi2', approxAlpha: true, name: 'Vicissitude χ² (min-normalized)', symbol: 'Vm', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p === q ? 0 : Math.min(p, q) === 0 ? Infinity : (p - q) ** 2 / Math.min(p, q)),
     formula: () => '(v1 − v2)^{2} / min(v1, v2)',
   },  {
@@ -463,7 +465,7 @@ export function partnerOf(meas: Measure, x: number, T: number, alpha: number, la
 
 /** Display name with its alpha: '(tunable)' or the effective alpha, e.g. 'Jensen-Shannon Divergence (α = 1/2)'. */
 export function measureLabel(m: Measure, fmt: (a: number) => string): string {
-  return m.tunable ? `${m.name} (tunable)` : m.effectiveAlpha !== undefined ? `${m.name} (α=${fmt(m.effectiveAlpha)})` : m.name;
+  return m.tunable ? `${m.name} (tunable)` : m.effectiveAlpha !== undefined ? `${m.name} (α${m.approxAlpha ? '≈' : '='}${fmt(m.effectiveAlpha)})` : m.name;
 }
 
 /** Dial / plot position of alpha in [0, 1]: arctan scale, as in figallotaxonometer9000.m. */
