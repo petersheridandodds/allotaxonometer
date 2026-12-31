@@ -35640,11 +35640,24 @@ function computeGeneric(meas, m, alpha) {
     if (x2[i] > 0) norm += meas.term(0, x2[i], alpha);
   }
   let D = 0;
-  for (let i = 0; i < N; i++) {
+  if (Number.isFinite(norm)) for (let i = 0; i < N; i++) {
     el[i] /= norm;
     D += el[i];
   }
+  else {
+    let fin = 0, inf = false;
+    for (let i = 0; i < N; i++) {
+      if (Number.isFinite(el[i])) fin += el[i];
+      else inf = true;
+    }
+    for (let i = 0; i < N; i++) el[i] = Number.isFinite(el[i]) && fin > 0 ? el[i] / fin : 0;
+    D = inf ? Infinity : 1;
+  }
   if (meas.value) D = meas.value(x1, x2, alpha);
+  else if (!Number.isFinite(norm) && Number.isFinite(D)) {
+    D = 0;
+    for (let i = 0; i < N; i++) D += meas.term(x1[i], x2[i], alpha);
+  }
   const big = Float64Array.from(x1, (v, i) => Math.max(v, x2[i]));
   const key = (k) => {
     const t = m.types[k];
@@ -36100,6 +36113,131 @@ var MEASURES = [
     value: (x1, x2) => Math.sqrt(sum(x1, x2, (p, q) => p + q === 0 ? 0 : ((p - q) / (p + q)) ** 2)),
     formula: () => "(v1 \u2212 v2)^{2} / (v1 + v2)^{2}",
     note: "The square root of Cha's Divergence. Ranks types like it."
+  },
+  // ---- Asymmetric measures, and measures that are infinite as soon as one system has a type the other lacks (Cha 2007).
+  // Terms written so each is >= 0 and 0 on the diagonal (KL and K add -p + q, which sums to 0 over types).
+  {
+    id: "kdiv",
+    asymmetric: true,
+    name: "K Divergence",
+    symbol: "Kd",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p + q === 0 ? 0 : Math.max(0, xlogy(p, 2 * p / (p + q)) - (p - q) / 2),
+    value: (x1, x2) => sum(x1, x2, (p, q) => p + q === 0 ? 0 : xlogy(p, 2 * p / (p + q))),
+    formula: () => "v1 ln(2 v1 / (v1 + v2))",
+    note: "Cha eq. 51: Kullback-Leibler from \u03A91 to the mixture. Finite."
+  },
+  {
+    id: "kl",
+    asymmetric: true,
+    name: "Kullback-Leibler Divergence",
+    symbol: "KL",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p === q ? 0 : q === 0 ? Infinity : Math.max(0, xlogy(p, p / q) - p + q),
+    value: (x1, x2) => sum(x1, x2, (p, q) => p === 0 ? 0 : q === 0 ? Infinity : p * Math.log(p / q)),
+    formula: () => "v1 ln(v1 / v2)",
+    note: "Infinite whenever \u03A91 has a type that \u03A92 lacks."
+  },
+  {
+    id: "pearson",
+    asymmetric: true,
+    name: "Pearson \u03C7\xB2 Divergence",
+    symbol: "P\u03C7",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p === q ? 0 : q === 0 ? Infinity : (p - q) ** 2 / q,
+    formula: () => "(v1 \u2212 v2)^{2} / v2",
+    note: "Infinite whenever \u03A91 has a type that \u03A92 lacks."
+  },
+  {
+    id: "neyman",
+    asymmetric: true,
+    name: "Neyman \u03C7\xB2 Divergence",
+    symbol: "N\u03C7",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p === q ? 0 : p === 0 ? Infinity : (p - q) ** 2 / p,
+    formula: () => "(v1 \u2212 v2)^{2} / v1",
+    note: "Infinite whenever \u03A92 has a type that \u03A91 lacks."
+  },
+  {
+    id: "jeffreys",
+    name: "Jeffreys Divergence",
+    symbol: "J",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p === q ? 0 : p === 0 || q === 0 ? Infinity : (p - q) * Math.log(p / q),
+    formula: () => "(v1 \u2212 v2) ln(v1 / v2)",
+    note: "Symmetrized Kullback-Leibler. Infinite with any exclusive type."
+  },
+  {
+    id: "addchi2",
+    name: "Additive Symmetric \u03C7\xB2 Divergence",
+    symbol: "A\u03C7",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p === q ? 0 : p === 0 || q === 0 ? Infinity : (p - q) ** 2 * (p + q) / (p * q),
+    formula: () => "(v1 \u2212 v2)^{2} (v1 + v2) / (v1 v2)"
+  },
+  {
+    id: "kumarjohnson",
+    name: "Kumar-Johnson Divergence",
+    symbol: "KJ",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p === q ? 0 : p === 0 || q === 0 ? Infinity : (p * p - q * q) ** 2 / (2 * (p * q) ** 1.5),
+    formula: () => "(v1^2 \u2212 v2^2)^{2} / (2 (v1 v2)^{3/2})"
+  },
+  {
+    id: "taneja",
+    name: "Taneja Divergence",
+    symbol: "TJ",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p === q ? 0 : p === 0 || q === 0 ? Infinity : Math.max(0, 0.5 * (p + q) * Math.log((p + q) / (2 * Math.sqrt(p * q)))),
+    formula: () => "(v1 + v2)/2 ln((v1 + v2) / (2 \u221A(v1 v2)))"
+  },
+  {
+    id: "vicchi2",
+    name: "Vicissitude \u03C7\xB2 (min-normalized)",
+    symbol: "Vm",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p === q ? 0 : Math.min(p, q) === 0 ? Infinity : (p - q) ** 2 / Math.min(p, q),
+    formula: () => "(v1 \u2212 v2)^{2} / min(v1, v2)"
+  },
+  {
+    id: "vicchi1",
+    ratioOnly: true,
+    name: "Vicissitude \u03C7\xB2 (min\xB2-normalized)",
+    symbol: "Vm\xB2",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 0,
+    term: (p, q) => p === q ? 0 : Math.min(p, q) === 0 ? Infinity : (p - q) ** 2 / Math.min(p, q) ** 2,
+    formula: () => "(v1 \u2212 v2)^{2} / min(v1, v2)^{2}"
+  },
+  {
+    id: "vicwh",
+    ratioOnly: true,
+    name: "Vicissitude Wave Hedges",
+    symbol: "VW",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 0,
+    term: (p, q) => p === q ? 0 : Math.min(p, q) === 0 ? Infinity : Math.abs(p - q) / Math.min(p, q),
+    formula: () => "|v1 \u2212 v2| / min(v1, v2)"
   }
 ];
 var measureById = (id) => {
@@ -36107,6 +36245,12 @@ var measureById = (id) => {
   if (!m) throw new Error(`unknown measure '${id}'; choose from ${MEASURES.map((x) => x.id).join(", ")}`);
   return m;
 };
+function infiniteFor(meas, alpha = 0) {
+  return [!Number.isFinite(meas.term(1e-3, 0, alpha)), !Number.isFinite(meas.term(0, 1e-3, alpha))];
+}
+function swapped(meas) {
+  return meas.asymmetric ? { ...meas, term: (a, b, al) => meas.term(b, a, al), partner: void 0 } : meas;
+}
 function partnerOf(meas, x, T, alpha, larger) {
   if (meas.partner) return meas.partner(x, T, alpha, larger);
   const f = (y) => meas.term(x, y, alpha) - T;
@@ -36487,7 +36631,7 @@ function allotaxonograph(m, settings) {
     binWidth: 0.15,
     nContours: 9,
     contourCenterGap: 0.1,
-    labelFade: 0.85,
+    labelFade: 0.65,
     topN: 40,
     maxLabelLength: 20,
     font: "'Latin Modern Roman', 'CMU Serif', 'Computer Modern', serif",
@@ -36616,7 +36760,8 @@ function allotaxonograph(m, settings) {
   if (spread) out.push(...spreadPlot(spread, alpha, meas.param, cx + 252, top0 + 32, 228, 165));
   out.push(...countLegend(22, H - 330, maxLog));
   out.push(...balances(m, cx + 410, H - 82, typePlural));
-  out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === "split", H - 82 + 2 * 26 + 7));
+  if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === "split", H - 82 + 2 * 26 + 7));
+  else out.push(...infiniteNote(meas, m, 1275, 20, H - 82 + 2 * 26 + 7));
   out.push("</svg>");
   return out.join("\n");
 }
@@ -36644,8 +36789,9 @@ function contourPaths(meas, axis, alpha, n, gap, X, Y) {
   const dotted = CONNECTOR_STYLE;
   for (let k = 1; k <= n; k++) {
     const dk = k / (n + 1) * axis.nonzeroMaxD;
-    const T = meas.term(axis.value(dk), xBottom, a);
     for (const side of [0, 1]) {
+      const sm = side === 0 ? meas : swapped(meas);
+      const T = sm.term(axis.value(dk), xBottom, a);
       const pt = (dFree, dPartner) => side === 0 ? [dFree, dPartner] : [dPartner, dFree];
       const solid = [[]], dots = [[]];
       let lastBand = null;
@@ -36675,7 +36821,7 @@ function contourPaths(meas, axis, alpha, n, gap, X, Y) {
         for (let t = 0; t <= steps; t++) {
           const dF = t / steps * axis.nonzeroMaxD;
           const xF = axis.value(dF);
-          const xP = partnerOf(meas, xF, T, a, true);
+          const xP = partnerOf(sm, xF, T, a, true);
           if (!(xP >= 0)) continue;
           const dP = axis.depth(xP);
           if (dP > D) continue;
@@ -36683,7 +36829,7 @@ function contourPaths(meas, axis, alpha, n, gap, X, Y) {
           push(inBand ? "dots" : "solid", pt(dF, dP));
         }
         if (axis.kind === "probability" && a > 0) {
-          const xF0 = zeroCrossing(meas, T, a);
+          const xF0 = zeroCrossing(sm, T, a);
           const dF0 = axis.depth(xF0);
           if (dF0 <= axis.nonzeroMaxD) {
             push("dots", pt(dF0, axis.zeroD));
@@ -36806,13 +36952,35 @@ function formulaTeX(meas, alpha) {
       return [`\\left|${p1} - ${p2}\\right|^{3}`];
     case "motyka":
       return [`\\max\\left(${p1},\\, ${p2}\\right)`];
+    case "kdiv":
+      return [`${p1} \\ln \\frac{2${p1}}{${p1} + ${p2}} - \\tfrac{1}{2}\\left(${p1} - ${p2}\\right)`, `D = \\sum_{\\tau} ${p1} \\ln \\frac{2${p1}}{${p1} + ${p2}}`];
+    case "kl":
+      return [`${p1} \\ln \\frac{${p1}}{${p2}} - ${p1} + ${p2}`, `D = \\sum_{\\tau} ${p1} \\ln \\frac{${p1}}{${p2}}`];
+    case "pearson":
+      return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{${p2}}`];
+    case "neyman":
+      return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{${p1}}`];
+    case "jeffreys":
+      return [`\\left(${p1} - ${p2}\\right) \\ln \\frac{${p1}}{${p2}}`];
+    case "addchi2":
+      return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}\\left(${p1} + ${p2}\\right)}{${p1}${p2}}`];
+    case "kumarjohnson":
+      return [`\\frac{\\left(${p1}^{2} - ${p2}^{2}\\right)^{2}}{2\\left(${p1}${p2}\\right)^{3/2}}`];
+    case "taneja":
+      return [`\\frac{${p1} + ${p2}}{2} \\ln \\frac{${p1} + ${p2}}{2\\sqrt{${p1}${p2}}}`];
+    case "vicchi2":
+      return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{\\min\\left(${p1},\\, ${p2}\\right)}`];
+    case "vicchi1":
+      return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{\\min\\left(${p1},\\, ${p2}\\right)^{2}}`];
+    case "vicwh":
+      return [`\\frac{\\left|${p1} - ${p2}\\right|}{\\min\\left(${p1},\\, ${p2}\\right)}`];
     case "lorentzian":
       return [`\\ln\\left(1 + \\left|${p1} - ${p2}\\right|\\right)`];
   }
   return [];
 }
 function symbolTeX(sym) {
-  const map = { "J\u03B2": "\\mathrm{J}\\beta", "\u03C7\xB2": "\\chi^{2}" };
+  const map = { "J\u03B2": "\\mathrm{J}\\beta", "\u03C7\xB2": "\\chi^{2}", "P\u03C7": "\\mathrm{P}\\chi^{2}", "N\u03C7": "\\mathrm{N}\\chi^{2}", "A\u03C7": "\\mathrm{A}\\chi^{2}", "Vm\xB2": "\\mathrm{Vm}^{2}" };
   return map[sym] ?? `\\mathrm{${sym}}`;
 }
 var DIAL = { width: 300 };
@@ -37022,6 +37190,29 @@ function contributionList(m, div, x1, x2, topN, axisX, y0, trunc, split, bottomY
   o.push(`<line x1="${axisX}" y1="${yBarTop - 2}" x2="${axisX}" y2="${yBarTop + barH + 2}" stroke="#000" stroke-width="0.6"/>`);
   o.push(tex(`${(100 * sL / tot).toFixed(1)}\\%`, axisX - 3, yBar, { size: 15, anchor: "end" }));
   o.push(tex(`${(100 * sR / tot).toFixed(1)}\\%`, axisX + 3, yBar, { size: 15 }));
+  return o;
+}
+function infiniteNote(meas, m, x, yTop, yBottom) {
+  const [inf1, inf2] = infiniteFor(meas);
+  const n1 = m.presence[0].reduce((a, v, k) => a + (v && !m.presence[1][k] ? 1 : 0), 0);
+  const n2 = m.presence[1].reduce((a, v, k) => a + (v && !m.presence[0][k] ? 1 : 0), 0);
+  const D = `D^{${symbolTeX(meas.symbol)}}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right)`;
+  const n = (v) => v.toLocaleString("en-US").replace(/,/g, "{,}");
+  const t = (s) => `\\text{${s}}`;
+  const lines = [[`${D} = \\infty`, 22], [t(meas.name + " is infinite whenever"), 17]];
+  if (inf1 && inf2) lines.push([t("one or both systems have types"), 17], [t("that do not appear in the other."), 17]);
+  else lines.push([inf1 ? `\\Omega_{1}${t(" has types that do not appear in ")}\\Omega_{2}${t(".")}` : `\\Omega_{2}${t(" has types that do not appear in ")}\\Omega_{1}${t(".")}`, 17]);
+  const here = inf1 && inf2 ? `${t("Here ")}\\Omega_{1}${t(" has ")}${n(n1)}${t(" such types and ")}\\Omega_{2}${t(" has ")}${n(n2)}${t(".")}` : inf1 ? `${t("Here ")}\\Omega_{1}${t(" has ")}${n(n1)}${t(" such types.")}` : `${t("Here ")}\\Omega_{2}${t(" has ")}${n(n2)}${t(" such types.")}`;
+  if (meas.asymmetric) lines.push([t("(It depends on which system comes first.)"), 15]);
+  lines.push(["", 10], [here, 17], ["", 10], [t("The map shows the finite part: types"), 15], [t("found in both systems, and their contours."), 15]);
+  const gap = (sz) => sz * 1.7;
+  const hTot = lines.reduce((a, [, sz]) => a + gap(sz), 0);
+  let y = (yTop + yBottom) / 2 - hTot / 2;
+  const o = [];
+  for (const [l, sz] of lines) {
+    y += gap(sz);
+    if (l) o.push(tex(l, x, y, { size: sz, anchor: "middle", color: "#333" }));
+  }
   return o;
 }
 function spreadTies(ranks, counts, seed) {

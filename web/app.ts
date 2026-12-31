@@ -1,7 +1,7 @@
 // Interactive allotaxonometer: same renderer as the CLI, driven by controls.
 import { combine, type Mixed, type System } from '../src/core.ts';
 import { allotaxonograph, mapPoint, mapLabel } from '../src/allotaxonograph.ts';
-import { MEASURES, measureById, values, compute, measureLabel, type Param } from '../src/measures.ts';
+import { MEASURES, measureById, values, compute, measureLabel, infiniteFor, type Param } from '../src/measures.ts';
 import { spreadCurve, type SpreadCurve } from '../src/spread.ts';
 import { parseSystem } from '../src/io.ts';
 
@@ -29,9 +29,10 @@ let alpha = 1 / 3;
 { // instruments: tunable first, then one group per effective alpha
   const groups = new Map<string, HTMLOptGroupElement>();
   for (const m of MEASURES) {
-    const key = m.tunable ? 'Tunable' : `α = ${fmtAlpha(m.effectiveAlpha ?? NaN)}`;
+    const [i1, i2] = infiniteFor(m);
+    const key = m.tunable ? 'Tunable' : i1 || i2 ? 'Infinite when a type is in one system only' : m.asymmetric ? 'Asymmetric' : `α = ${fmtAlpha(m.effectiveAlpha ?? NaN)}`;
     if (!groups.has(key)) { const g = document.createElement('optgroup'); g.label = key; groups.set(key, g); measureSel.appendChild(g); }
-    groups.get(key)!.appendChild(new Option(measureLabel(m, fmtAlpha), m.id));
+    groups.get(key)!.appendChild(new Option(measureLabel(m, fmtAlpha) + (m.asymmetric ? ', asymmetric' : ''), m.id));
   }
   // fixed-α groups alphabetical, so readers can find the measure they know
   for (const [k, g] of groups) if (k !== 'Tunable') [...g.children].sort((x, y) => x.textContent!.localeCompare(y.textContent!)).forEach(o => g.appendChild(o));

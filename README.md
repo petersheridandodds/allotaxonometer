@@ -9,7 +9,10 @@ that are sums over types (JSD, Hellinger, L1, squared Euclidean, triangular χ²
 Canberra, Motyka, ...). Measures that rank types exactly like another (Bray-Curtis,
 Gower, Soergel, Kulczynski, Euclidean, Jaccard, Dice, Bhattacharyya, Matusita, Topsøe,
 harmonic mean, probabilistic symmetric χ², Clark) are instruments of their own: the map
-and list follow the shared per-type sum, and D is the measure's own value. Every type is kept. All text in the figure is typeset by
+and list follow the shared per-type sum, and D is the measure's own value. Asymmetric measures (K divergence, Kullback-Leibler,
+Pearson and Neyman χ²) and measures that are infinite once a type is in one system only
+(Kullback-Leibler, Jeffreys, Kumar-Johnson, Taneja, ...) are there too: the map shows the finite
+part, and in place of the list the figure says why D is infinite. Every type is kept. All text in the figure is typeset by
 MathJax (one font throughout, as in the papers).
 
 - **PDF and SVG from Node**: `bin/allotax.ts` (bundled as `dist/allotax.mjs`).

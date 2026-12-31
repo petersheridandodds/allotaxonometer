@@ -22,6 +22,8 @@ export interface Measure {
   /** The term depends only on the ratio x1/x2 (at every alpha, or at alpha = 0 for RTD/PTD): contours are the
    *  lines x1/x2 = const, vertical on the page. */
   ratioOnly?: boolean;
+  /** term(x1, x2) != term(x2, x1): D(Ω1 ‖ Ω2) depends on the order of the systems. */
+  asymmetric?: boolean;
   /** Per-type term for values x1, x2 (>= 0). Must be 0 when x1 == x2 and grow as they separate. */
   term(x1: number, x2: number, alpha: number): number;
   /** Optional closed-form contour partner (see contours.ts); otherwise solved numerically. */
@@ -123,8 +125,17 @@ export function computeGeneric(meas: Measure, m: Mixed, alpha: number): Result {
     if (x2[i] > 0) norm += meas.term(0, x2[i], alpha);
   }
   let D = 0;
-  for (let i = 0; i < N; i++) { el[i] /= norm; D += el[i]; }
+  if (Number.isFinite(norm)) for (let i = 0; i < N; i++) { el[i] /= norm; D += el[i]; }
+  else {
+    // a measure that is infinite for exclusive types: D is infinite as soon as one term is; the finite terms are shown
+    // as shares of their own sum (for the map's labels), the infinite ones as 0
+    let fin = 0, inf = false;
+    for (let i = 0; i < N; i++) { if (Number.isFinite(el[i])) fin += el[i]; else inf = true; }
+    for (let i = 0; i < N; i++) el[i] = Number.isFinite(el[i]) && fin > 0 ? el[i] / fin : 0;
+    D = inf ? Infinity : 1;
+  }
   if (meas.value) D = meas.value(x1, x2, alpha);
+  else if (!Number.isFinite(norm) && Number.isFinite(D)) { D = 0; for (let i = 0; i < N; i++) D += meas.term(x1[i], x2[i], alpha); }
   // ties (e.g. every exclusive type at the maximum for Canberra) go to the more common type first,
   // so both systems' exclusive types interleave instead of following file order
   const big = Float64Array.from(x1, (v, i) => Math.max(v, x2[i]));
@@ -359,6 +370,60 @@ export const MEASURES: Measure[] = [
     formula: () => '(v1 − v2)^{2} / (v1 + v2)^{2}',
     note: 'The square root of Cha\'s Divergence. Ranks types like it.',
   },
+  // ---- Asymmetric measures, and measures that are infinite as soon as one system has a type the other lacks (Cha 2007).
+  // Terms written so each is >= 0 and 0 on the diagonal (KL and K add -p + q, which sums to 0 over types).
+  {
+    id: 'kdiv', asymmetric: true, name: 'K Divergence', symbol: 'Kd', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p + q === 0 ? 0 : Math.max(0, xlogy(p, (2 * p) / (p + q)) - (p - q) / 2)),
+    value: (x1, x2) => sum(x1, x2, (p, q) => (p + q === 0 ? 0 : xlogy(p, (2 * p) / (p + q)))),
+    formula: () => 'v1 ln(2 v1 / (v1 + v2))',
+    note: 'Cha eq. 51: Kullback-Leibler from Ω1 to the mixture. Finite.',
+  },  {
+    id: 'kl', asymmetric: true, name: 'Kullback-Leibler Divergence', symbol: 'KL', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p === q ? 0 : q === 0 ? Infinity : Math.max(0, xlogy(p, p / q) - p + q)),
+    value: (x1, x2) => sum(x1, x2, (p, q) => (p === 0 ? 0 : q === 0 ? Infinity : p * Math.log(p / q))),
+    formula: () => 'v1 ln(v1 / v2)',
+    note: 'Infinite whenever Ω1 has a type that Ω2 lacks.',
+  },  {
+    id: 'pearson', asymmetric: true, name: 'Pearson χ² Divergence', symbol: 'Pχ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p === q ? 0 : q === 0 ? Infinity : (p - q) ** 2 / q),
+    formula: () => '(v1 − v2)^{2} / v2',
+    note: 'Infinite whenever Ω1 has a type that Ω2 lacks.',
+  },  {
+    id: 'neyman', asymmetric: true, name: 'Neyman χ² Divergence', symbol: 'Nχ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p === q ? 0 : p === 0 ? Infinity : (p - q) ** 2 / p),
+    formula: () => '(v1 − v2)^{2} / v1',
+    note: 'Infinite whenever Ω2 has a type that Ω1 lacks.',
+  },  {
+    id: 'jeffreys', name: 'Jeffreys Divergence', symbol: 'J', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p === q ? 0 : p === 0 || q === 0 ? Infinity : (p - q) * Math.log(p / q)),
+    formula: () => '(v1 − v2) ln(v1 / v2)',
+    note: 'Symmetrized Kullback-Leibler. Infinite with any exclusive type.',
+  },  {
+    id: 'addchi2', name: 'Additive Symmetric χ² Divergence', symbol: 'Aχ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p === q ? 0 : p === 0 || q === 0 ? Infinity : ((p - q) ** 2 * (p + q)) / (p * q)),
+    formula: () => '(v1 − v2)^{2} (v1 + v2) / (v1 v2)',
+  },  {
+    id: 'kumarjohnson', name: 'Kumar-Johnson Divergence', symbol: 'KJ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p === q ? 0 : p === 0 || q === 0 ? Infinity : (p * p - q * q) ** 2 / (2 * (p * q) ** 1.5)),
+    formula: () => '(v1^2 − v2^2)^{2} / (2 (v1 v2)^{3/2})',
+  },  {
+    id: 'taneja', name: 'Taneja Divergence', symbol: 'TJ', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p === q ? 0 : p === 0 || q === 0 ? Infinity : Math.max(0, 0.5 * (p + q) * Math.log((p + q) / (2 * Math.sqrt(p * q))))),
+    formula: () => '(v1 + v2)/2 ln((v1 + v2) / (2 √(v1 v2)))',
+  },  {
+    id: 'vicchi2', name: 'Vicissitude χ² (min-normalized)', symbol: 'Vm', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p === q ? 0 : Math.min(p, q) === 0 ? Infinity : (p - q) ** 2 / Math.min(p, q)),
+    formula: () => '(v1 − v2)^{2} / min(v1, v2)',
+  },  {
+    id: 'vicchi1', ratioOnly: true, name: 'Vicissitude χ² (min²-normalized)', symbol: 'Vm²', basis: 'probability', tunable: false, effectiveAlpha: 0,
+    term: (p, q) => (p === q ? 0 : Math.min(p, q) === 0 ? Infinity : (p - q) ** 2 / Math.min(p, q) ** 2),
+    formula: () => '(v1 − v2)^{2} / min(v1, v2)^{2}',
+  },  {
+    id: 'vicwh', ratioOnly: true, name: 'Vicissitude Wave Hedges', symbol: 'VW', basis: 'probability', tunable: false, effectiveAlpha: 0,
+    term: (p, q) => (p === q ? 0 : Math.min(p, q) === 0 ? Infinity : Math.abs(p - q) / Math.min(p, q)),
+    formula: () => '|v1 − v2| / min(v1, v2)',
+  },
 ];
 
 export const measureById = (id: string) => {
@@ -371,6 +436,16 @@ export const measureById = (id: string) => {
  * Contour partner for any measure: closed form if declared, otherwise bisection.
  * Returns the smaller partner when `larger` is true. Assumes the term grows as values separate.
  */
+/** Which systems' exclusive types make the measure infinite: [types only in Ω1, types only in Ω2]. */
+export function infiniteFor(meas: Measure, alpha = 0): [boolean, boolean] {
+  return [!Number.isFinite(meas.term(1e-3, 0, alpha)), !Number.isFinite(meas.term(0, 1e-3, alpha))];
+}
+
+/** The same measure with the systems' roles swapped (for the right-hand side of an asymmetric measure's map). */
+export function swapped(meas: Measure): Measure {
+  return meas.asymmetric ? { ...meas, term: (a, b, al) => meas.term(b, a, al), partner: undefined } : meas;
+}
+
 export function partnerOf(meas: Measure, x: number, T: number, alpha: number, larger: boolean): number {
   if (meas.partner) return meas.partner(x, T, alpha, larger);
   const f = (y: number) => meas.term(x, y, alpha) - T;

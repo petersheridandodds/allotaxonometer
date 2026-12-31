@@ -3,7 +3,7 @@
 // Design follows figallotaxonometer9000.m (Matlab); see the port plan doc.
 
 import { type Mixed } from './core.ts';
-import { type Measure, type Result, type Param, measureById, compute, values, partnerOf, measureLabel } from './measures.ts';
+import { type Measure, type Result, type Param, measureById, compute, values, partnerOf, measureLabel, swapped, infiniteFor } from './measures.ts';
 import { type SpreadCurve, spreadCurve } from './spread.ts';
 import { tex, texWidth, textTeX, prose } from './tex.ts';
 
@@ -133,7 +133,7 @@ export function mapLabel(name: string, x: number, y: number, side: number, k: nu
 export function allotaxonograph(m: Mixed, settings: Settings): string {
   const S = {
     typeName: 'type', cellLength: 1 / 15, binWidth: 0.15, nContours: 9, contourCenterGap: 0.1,
-    labelFade: 0.85, topN: 40, maxLabelLength: 20, font: "'Latin Modern Roman', 'CMU Serif', 'Computer Modern', serif",
+    labelFade: 0.65, topN: 40, maxLabelLength: 20, font: "'Latin Modern Roman', 'CMU Serif', 'Computer Modern', serif",
     background: 'split' as 'split' | 'blue', randomizeTies: false, seed: 1,
     ...settings,
   };
@@ -242,8 +242,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
     const yc = top0 + (b + 0.5) * S.binWidth * s;
     for (const [k, side] of [[e.left, -1], [e.right, 1]] as const) {
       if (k < 0) continue;
-      // Matlab: grey level (1 - delta / max delta)(1 - 0.35); here the lightest labels go further, to 0.85, so
-      // labels of types that barely contribute (often the bottom ones) fade out
+      // Matlab: grey level (1 - delta / max delta)(1 - 0.35); Peter (2026-12-31) found 0.85 too strong, so back to Matlab's 0.65
       const grey = Math.round(255 * (1 - el[k] / maxEl) * S.labelFade);
       const fill = `rgb(${grey},${grey},${grey})`;
       const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
@@ -288,7 +287,8 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   out.push(...balances(m, cx + 410, H - 82, typePlural));
 
   // ------------------------------------------------ list
-  out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === 'split', H - 82 + 2 * 26 + 7));
+  if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === 'split', H - 82 + 2 * 26 + 7));
+  else out.push(...infiniteNote(meas, m, 1275, 20, H - 82 + 2 * 26 + 7));
 
   out.push('</svg>');
   return out.join('\n');
@@ -328,8 +328,10 @@ function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, ga
   for (let k = 1; k <= n; k++) {
     // level fixed where the contour meets the bottom edge of the finite part: at 0.1, 0.2, ..., 0.9 of its length
     const dk = (k / (n + 1)) * axis.nonzeroMaxD;
-    const T = meas.term(axis.value(dk), xBottom, a);
     for (const side of [0, 1]) {
+      // an asymmetric measure has its own contours on each side: there the free value is system 2's
+      const sm = side === 0 ? meas : swapped(meas);
+      const T = sm.term(axis.value(dk), xBottom, a);
       // side 0: left, free = system 1 (larger); side 1: right, free = system 2 (larger)
       const pt = (dFree: number, dPartner: number) => (side === 0 ? [dFree, dPartner] : [dPartner, dFree]);
       const solid: string[][] = [[]], dots: string[][] = [[]];
@@ -353,7 +355,7 @@ function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, ga
         for (let t = 0; t <= steps; t++) {
           const dF = (t / steps) * axis.nonzeroMaxD;
           const xF = axis.value(dF);
-          const xP = partnerOf(meas, xF, T, a, true);
+          const xP = partnerOf(sm, xF, T, a, true);
           if (!(xP >= 0)) continue;
           const dP = axis.depth(xP);
           if (dP > D) continue;
@@ -362,7 +364,7 @@ function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, ga
         }
         if (axis.kind === 'probability' && a > 0) {
           // where the partner reaches p = 0 the contour runs straight across the zero zone to the axis
-          const xF0 = zeroCrossing(meas, T, a);
+          const xF0 = zeroCrossing(sm, T, a);
           const dF0 = axis.depth(xF0);
           if (dF0 <= axis.nonzeroMaxD) {
             push('dots', pt(dF0, axis.zeroD!));
@@ -452,13 +454,24 @@ function formulaTeX(meas: Measure, alpha: number): string[] {
     case 'l2': return [`\\left(${p1} - ${p2}\\right)^{2}`];
     case 'l3': return [`\\left|${p1} - ${p2}\\right|^{3}`];
     case 'motyka': return [`\\max\\left(${p1},\\, ${p2}\\right)`];
+    case 'kdiv': return [`${p1} \\ln \\frac{2${p1}}{${p1} + ${p2}} - \\tfrac{1}{2}\\left(${p1} - ${p2}\\right)`, `D = \\sum_{\\tau} ${p1} \\ln \\frac{2${p1}}{${p1} + ${p2}}`];
+    case 'kl': return [`${p1} \\ln \\frac{${p1}}{${p2}} - ${p1} + ${p2}`, `D = \\sum_{\\tau} ${p1} \\ln \\frac{${p1}}{${p2}}`];
+    case 'pearson': return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{${p2}}`];
+    case 'neyman': return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{${p1}}`];
+    case 'jeffreys': return [`\\left(${p1} - ${p2}\\right) \\ln \\frac{${p1}}{${p2}}`];
+    case 'addchi2': return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}\\left(${p1} + ${p2}\\right)}{${p1}${p2}}`];
+    case 'kumarjohnson': return [`\\frac{\\left(${p1}^{2} - ${p2}^{2}\\right)^{2}}{2\\left(${p1}${p2}\\right)^{3/2}}`];
+    case 'taneja': return [`\\frac{${p1} + ${p2}}{2} \\ln \\frac{${p1} + ${p2}}{2\\sqrt{${p1}${p2}}}`];
+    case 'vicchi2': return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{\\min\\left(${p1},\\, ${p2}\\right)}`];
+    case 'vicchi1': return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{\\min\\left(${p1},\\, ${p2}\\right)^{2}}`];
+    case 'vicwh': return [`\\frac{\\left|${p1} - ${p2}\\right|}{\\min\\left(${p1},\\, ${p2}\\right)}`];
     case 'lorentzian': return [`\\ln\\left(1 + \\left|${p1} - ${p2}\\right|\\right)`];
   }
   return [];
 }
 /** The measure's symbol as a TeX superscript on D. */
 function symbolTeX(sym: string): string {
-  const map: Record<string, string> = { 'Jβ': '\\mathrm{J}\\beta', 'χ²': '\\chi^{2}' };
+  const map: Record<string, string> = { 'Jβ': '\\mathrm{J}\\beta', 'χ²': '\\chi^{2}', 'Pχ': '\\mathrm{P}\\chi^{2}', 'Nχ': '\\mathrm{N}\\chi^{2}', 'Aχ': '\\mathrm{A}\\chi^{2}', 'Vm²': '\\mathrm{Vm}^{2}' };
   return map[sym] ?? `\\mathrm{${sym}}`;
 }
 
@@ -668,6 +681,29 @@ function contributionList(m: Mixed, div: Result, x1: ArrayLike<number>, x2: Arra
   o.push(tex(`${(100 * sR / tot).toFixed(1)}\\%`, axisX + 3, yBar, { size: 15 }));
   return o;
 }
+/** In place of the list when D is infinite: why, and how many types make it so, centred in the list's space. */
+function infiniteNote(meas: Measure, m: Mixed, x: number, yTop: number, yBottom: number): string[] {
+  const [inf1, inf2] = infiniteFor(meas);
+  const n1 = m.presence[0].reduce((a: number, v: number, k: number) => a + (v && !m.presence[1][k] ? 1 : 0), 0);
+  const n2 = m.presence[1].reduce((a: number, v: number, k: number) => a + (v && !m.presence[0][k] ? 1 : 0), 0);
+  const D = `D^{${symbolTeX(meas.symbol)}}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right)`;
+  const n = (v: number) => v.toLocaleString('en-US').replace(/,/g, '{,}');
+  const t = (s: string) => `\\text{${s}}`;
+  const lines: [string, number][] = [[`${D} = \\infty`, 22], [t(meas.name + ' is infinite whenever'), 17]];
+  if (inf1 && inf2) lines.push([t('one or both systems have types'), 17], [t('that do not appear in the other.'), 17]);
+  else lines.push([inf1 ? `\\Omega_{1}${t(' has types that do not appear in ')}\\Omega_{2}${t('.')}` : `\\Omega_{2}${t(' has types that do not appear in ')}\\Omega_{1}${t('.')}`, 17]);
+  const here = inf1 && inf2 ? `${t('Here ')}\\Omega_{1}${t(' has ' )}${n(n1)}${t(' such types and ')}\\Omega_{2}${t(' has ')}${n(n2)}${t('.')}`
+    : inf1 ? `${t('Here ')}\\Omega_{1}${t(' has ')}${n(n1)}${t(' such types.')}` : `${t('Here ')}\\Omega_{2}${t(' has ')}${n(n2)}${t(' such types.')}`;
+  if (meas.asymmetric) lines.push([t('(It depends on which system comes first.)'), 15]);
+  lines.push(['', 10], [here, 17], ['', 10], [t('The map shows the finite part: types'), 15], [t('found in both systems, and their contours.'), 15]);
+  const gap = (sz: number) => sz * 1.7;
+  const hTot = lines.reduce((a, [, sz]) => a + gap(sz), 0);
+  let y = (yTop + yBottom) / 2 - hTot / 2;
+  const o: string[] = [];
+  for (const [l, sz] of lines) { y += gap(sz); if (l) o.push(tex(l, x, y, { size: sz, anchor: 'middle', color: '#333' })); }
+  return o;
+}
+
 /** Presentation ranks: each block of tied ranks among types present in the system is replaced by a random
  *  permutation of the ranks it spans (e.g. 40 types tied at 120.5 get 101..140). Types absent from the system
  *  keep their shared rank, so they still form the line along the axis. Returns inverse ranks. */
