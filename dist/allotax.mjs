@@ -36980,11 +36980,15 @@ function allotaxonograph(m, settings) {
     }
     return h >>> 0;
   });
+  const [infL, infR] = Number.isFinite(div.D) ? [false, false] : infiniteFor(meas, alpha);
+  const isInf = (k) => infL && !m.presence[1][k] || infR && !m.presence[0][k];
+  const score = (k) => isInf(k) ? Infinity : el[k];
+  const pr = (k) => Math.max(x1[k], x2[k]);
   for (let k = 0; k < N; k++) {
-    if (el[k] <= 0) continue;
+    if (el[k] <= 0 && !isInf(k)) continue;
     const b = Math.floor(yrot(k) / S.binWidth);
     const e = bins.get(b) ?? { left: -1, right: -1 };
-    const beats = (j) => j < 0 || el[k] > el[j] || el[k] === el[j] && tie[k] > tie[j];
+    const beats = (j) => j < 0 || score(k) > score(j) || score(k) === score(j) && (isInf(k) && pr(k) !== pr(j) ? pr(k) > pr(j) : tie[k] > tie[j]);
     if (d1[k] < d2[k] || d1[k] === d2[k] && x1[k] > x2[k]) {
       if (beats(e.left)) e.left = k;
     } else if (beats(e.right)) e.right = k;
@@ -36995,7 +36999,7 @@ function allotaxonograph(m, settings) {
     const yc = top0 + (b + 0.5) * S.binWidth * s;
     for (const [k, side] of [[e.left, -1], [e.right, 1]]) {
       if (k < 0) continue;
-      const fill = mix(COLORS.ink, COLORS.bg, (1 - el[k] / maxEl) * S.labelFade);
+      const fill = isInf(k) ? COLORS.ink : mix(COLORS.ink, COLORS.bg, (1 - el[k] / maxEl) * S.labelFade);
       const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
       const lab = textTeX(trunc(m.types[k]));
       const off = 7 + 0;

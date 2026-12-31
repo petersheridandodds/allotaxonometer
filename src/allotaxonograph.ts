@@ -262,12 +262,18 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   const maxEl = arrMax(el);
   const bins = new Map<number, { left: number; right: number }>();
   const tie = Float64Array.from(m.types, t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; });
+  // when D is infinite, the exclusive types that make it so carry no finite share (el = 0) but are the largest
+  // contributions of all: label them too, beating any finite type in their bin, the more probable first (Peter, 2026-12-31)
+  const [infL, infR] = Number.isFinite(div.D) ? [false, false] : infiniteFor(meas, alpha);
+  const isInf = (k: number) => (infL && !m.presence[1][k]) || (infR && !m.presence[0][k]);
+  const score = (k: number) => (isInf(k) ? Infinity : el[k]);
+  const pr = (k: number) => Math.max(x1[k], x2[k]);
   for (let k = 0; k < N; k++) {
-    if (el[k] <= 0) continue;
+    if (el[k] <= 0 && !isInf(k)) continue;
     const b = Math.floor(yrot(k) / S.binWidth);
     const e = bins.get(b) ?? { left: -1, right: -1 };
     // ties (e.g. a bin full of hapaxes) go to a fixed pseudo-random type, not the first in file (alphabetical) order
-    const beats = (j: number) => j < 0 || el[k] > el[j] || (el[k] === el[j] && tie[k] > tie[j]);
+    const beats = (j: number) => j < 0 || score(k) > score(j) || (score(k) === score(j) && (isInf(k) && pr(k) !== pr(j) ? pr(k) > pr(j) : tie[k] > tie[j]));
     if (d1[k] < d2[k] || (d1[k] === d2[k] && x1[k] > x2[k])) { if (beats(e.left)) e.left = k; }
     else if (beats(e.right)) e.right = k;
     bins.set(b, e);
@@ -278,7 +284,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
     for (const [k, side] of [[e.left, -1], [e.right, 1]] as const) {
       if (k < 0) continue;
       // Matlab: grey level (1 - delta / max delta)(1 - 0.35); Peter (2026-12-31) found 0.85 too strong, so back to Matlab's 0.65
-      const fill = mix(COLORS.ink, COLORS.bg, (1 - el[k] / maxEl) * S.labelFade);
+      const fill = isInf(k) ? COLORS.ink : mix(COLORS.ink, COLORS.bg, (1 - el[k] / maxEl) * S.labelFade);
       const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
       const lab = textTeX(trunc(m.types[k]));
       const off = 7 + 0;
