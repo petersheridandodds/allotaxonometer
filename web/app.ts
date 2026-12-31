@@ -207,10 +207,10 @@ fig.addEventListener('mousemove', ev => {
     ks.sort((a, b) => el[b] - el[a] || tie[a] - tie[b]);
     let share = 0; for (const k of ks) share += el[k];
     const cut = state!.top40 ?? 0;
-    const note = ks.every(k => el[k] < cut)
-      ? `<div class="note2">Together these make up ${(100 * share).toPrecision(2)}% of the divergence; none is in the top 40.</div>`
-      : `<div class="note2">Together these make up ${(100 * share).toPrecision(2)}% of the divergence.</div>`;
-    tip.innerHTML = `<div class="cap">${ks.length.toLocaleString()} ${ks.length > 1 ? state!.typePlural : state!.typeName} in this cell${ks.length > 10 ? ', 10 shown' : ''}</div><table>${TABLE_HEAD(state!.typeName, true)}<tbody>${ks.slice(0, 10).map(k => describe(k, el)).join('')}</tbody></table>${ks.length > 10 ? `<div style="color:#6b6b6b">… and ${(ks.length - 10).toLocaleString()} more</div>` : ''}${note}`;
+    const more = ks.length > 10 ? `<tr class="more"><td colspan="8">… and ${(ks.length - 10).toLocaleString()} more</td></tr>` : '';
+    const total = `<tr class="total"><td colspan="7">Total contribution${ks.length > 1 ? ` (all ${ks.length.toLocaleString()})` : ''}</td><td class="num sep">${(100 * share).toPrecision(2)}%</td></tr>`;
+    const note = ks.every(k => el[k] < cut) ? `<div class="note2">None of these is in the top 40.</div>` : '';
+    tip.innerHTML = `<div class="cap">${ks.length.toLocaleString()} ${ks.length > 1 ? state!.typePlural : state!.typeName} in this cell${ks.length > 10 ? ', 10 shown' : ''}</div><table>${TABLE_HEAD(state!.typeName, true)}<tbody>${ks.slice(0, 10).map(k => describe(k, el)).join('')}${more}</tbody><tfoot>${total}</tfoot></table>${note}`;
     tip.style.display = 'block';
     tip.style.left = Math.min(ev.clientX + 14, innerWidth - 570) + 'px';
     const h = tip.offsetHeight;
