@@ -35674,21 +35674,26 @@ function computeGeneric(meas, m, alpha) {
     D = 0;
     for (let i = 0; i < N; i++) D += meas.term(x1[i], x2[i], alpha);
   }
-  const big = Float64Array.from(x1, (v, i) => Math.max(v, x2[i]));
-  const key = (k) => {
-    const t = m.types[k];
+  return { D, elements: el, normalization: norm, order: rankTypes(m, el) };
+}
+function compute(meas, m, alpha) {
+  if (!meas.compute) return computeGeneric(meas, m, alpha);
+  const r = meas.compute(m, alpha);
+  return { ...r, order: rankTypes(m, r.elements) };
+}
+function rankTypes(m, el) {
+  const N = el.length, [x1, x2] = values(m, "probability");
+  const r = Float64Array.from({ length: N }, (_, i) => el[i] ? +el[i].toPrecision(12) : 0);
+  const big = Float64Array.from(x1, (v, i) => +Math.max(v, x2[i]).toPrecision(12));
+  const key = Uint32Array.from(m.types, (t) => {
     let h = 2166136261;
     for (let i = 0; i < t.length; i++) {
       h ^= t.charCodeAt(i);
       h = Math.imul(h, 16777619);
     }
     return h >>> 0;
-  };
-  const order = Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => el[b] - el[a] || big[b] - big[a] || key(a) - key(b));
-  return { D, elements: el, normalization: norm, order };
-}
-function compute(meas, m, alpha) {
-  return meas.compute ? meas.compute(m, alpha) : computeGeneric(meas, m, alpha);
+  });
+  return Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => r[b] - r[a] || big[b] - big[a] || key[a] - key[b]);
 }
 function values(m, basis) {
   if (basis === "rank") return [m.ranks[0].map((r) => 1 / r), m.ranks[1].map((r) => 1 / r)];

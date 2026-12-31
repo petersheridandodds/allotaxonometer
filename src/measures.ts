@@ -150,15 +150,25 @@ export function computeGeneric(meas: Measure, m: Mixed, alpha: number): Result {
   else if (!Number.isFinite(norm) && Number.isFinite(D)) { D = 0; for (let i = 0; i < N; i++) D += meas.term(x1[i], x2[i], alpha); }
   // ties (e.g. every exclusive type at the maximum for Canberra) go to the more common type first,
   // so both systems' exclusive types interleave instead of following file order
-  const big = Float64Array.from(x1, (v, i) => Math.max(v, x2[i]));
-  // last resort: a fixed pseudo-random key per type (hash of its name), so equal types don't follow file order
-  const key = (k: number) => { const t = m.types[k]; let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; };
-  const order = Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => el[b] - el[a] || big[b] - big[a] || key(a) - key(b));
-  return { D, elements: el, normalization: norm, order };
+  return { D, elements: el, normalization: norm, order: rankTypes(m, el) };
 }
 
 export function compute(meas: Measure, m: Mixed, alpha: number): Result {
-  return meas.compute ? meas.compute(m, alpha) : computeGeneric(meas, m, alpha);
+  if (!meas.compute) return computeGeneric(meas, m, alpha);
+  const r = meas.compute(m, alpha);
+  return { ...r, order: rankTypes(m, r.elements) };
+}
+
+/** Types by contribution, largest first, the same way for every measure. Contributions equal to 12 significant digits
+ *  are ties (floating-point noise of 1e-16 must not decide: Hellinger and PTD at α = 1/2 gave mirror-image exclusive
+ *  pairs in opposite orders). Ties go to the more common type, then to a fixed pseudo-random key (hash of the name),
+ *  so equal types interleave the two systems instead of following file order. */
+export function rankTypes(m: Mixed, el: ArrayLike<number>): Uint32Array {
+  const N = el.length, [x1, x2] = values(m, 'probability');
+  const r = Float64Array.from({ length: N }, (_, i) => (el[i] ? +el[i].toPrecision(12) : 0));
+  const big = Float64Array.from(x1, (v, i) => +Math.max(v, x2[i]).toPrecision(12));
+  const key = Uint32Array.from(m.types, t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; });
+  return Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => r[b] - r[a] || big[b] - big[a] || key[a] - key[b]);
 }
 
 /** The values each axis shows: inverse ranks, or probabilities normalized to sum to 1. */
