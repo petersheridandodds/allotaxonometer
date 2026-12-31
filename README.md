@@ -16,7 +16,7 @@ part, and in place of the list the figure says why D is infinite. Every type is 
 MathJax (one font throughout, as in the papers).
 
 - **PDF and SVG from Node**: `bin/allotax.ts` (bundled as `dist/allotax.mjs`).
-- **Interactive page**: `site/index.html`, with an alpha dial, instrument picker,
+- **Interactive page**: `site/instrument/index.html` (the site around it: `site/`), with an alpha dial, instrument picker,
   hover to list a cell's types, search, the top-40 variance plot with the current
   alpha marked, and SVG/PDF export. Everything runs in the browser.
 
@@ -37,7 +37,7 @@ PDF output prints the SVG with a local Chrome/Chromium (found automatically, or
 Online at https://petersheridandodds.github.io/allotaxonometer/ once GitHub Pages is switched on (Settings → Pages → Source: GitHub Actions); `.github/workflows/pages.yml` publishes `site/` on every push to main.
 
 
-`npm run build`, then serve `site/` (for example `npx serve site`).
+`npm run build`, then serve `site/` (for example `npx serve site`) and open `/instrument/`.
 Settings are kept in the URL, e.g. `#measure=ptd&alpha=0.75`.
 
 ## Adding a measure
@@ -61,7 +61,7 @@ The original Matlab (gitlab.com/compstorylab/allotaxonometer,
 
 ## Examples for the web page
 
-`site/data/` holds the examples (gzipped `type<TAB>count` files) and `examples.json`, which carries each
+`site/instrument/data/` holds the examples (gzipped `type<TAB>count` files) and `examples.json`, which carries each
 example's precomputed α-scale variance curves (top 40) and their peaks α∗,k, found with the PTD
 scale-equalizing paper's rule (local maxima with prominence ≥ 1/5 of the curve's maximum, on the grid
 0.02, 0.04, …, 3). Rebuild them with

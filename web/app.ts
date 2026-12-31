@@ -135,7 +135,7 @@ darkQuery.addEventListener('change', () => { if (themeSel.value === 'system') { 
 function render() {
   cancelAnimationFrame(raf);
   // large systems take a moment: show the indicator first, then draw
-  if (state && state.m.types.length > 200000 && busy.hidden) setBusy(`drawing ${state.m.types.length.toLocaleString()} ${state.typePlural}…`);
+  if (state && state.m.types.length > 200000 && busy.hidden) setBusy(`computing contributions for ${state.m.types.length.toLocaleString()} ${state.typePlural}…`);
   raf = requestAnimationFrame(() => setTimeout(() => {
     if (!state) return;
     const meas = measureById(measureSel.value);

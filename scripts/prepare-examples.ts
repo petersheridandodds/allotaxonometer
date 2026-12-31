@@ -1,7 +1,7 @@
 // Data preparation for the web allotaxonometer's examples (run in Node, not in the browser):
 //   node --experimental-strip-types scripts/prepare-examples.ts <corpora folder>
-// For each example it writes site/data/<id>_1.txt.gz and _2.txt.gz (type<TAB>count, every type kept)
-// and adds an entry to site/data/examples.json with titles and the precomputed alpha-scale variance
+// For each example it writes site/instrument/data/<id>_1.txt.gz and _2.txt.gz (type<TAB>count, every type kept)
+// and adds an entry to site/instrument/data/examples.json with titles and the precomputed alpha-scale variance
 // curves (top 40) and their peaks alpha_{*,k} for each tunable instrument, which are too slow to
 // compute in a browser for large systems.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -37,13 +37,13 @@ const EXAMPLES: Ex[] = [
 
 const out: any[] = [];
 const only = process.argv[3];
-const prevPath = 'site/data/examples.json';
+const prevPath = 'site/instrument/data/examples.json';
 const prev: any[] = existsSync(prevPath) ? JSON.parse(readFileSync(prevPath, 'utf8')).examples : [];
 for (const ex of EXAMPLES) {
   if (only && !ex.id.includes(only)) { const p = prev.find(e => e.id === ex.id); if (p) out.push(p); continue; }
-  const texts = ex.files.map(f => readFileSync(f.startsWith('site:') ? join('site/data', f.slice(5)) : join(SRC, f), 'utf8'));
+  const texts = ex.files.map(f => readFileSync(f.startsWith('site:') ? join('site/instrument/data', f.slice(5)) : join(SRC, f), 'utf8'));
   const [s1, s2] = texts.map(parseSystem);
-  texts.forEach((t, i) => writeFileSync(`site/data/${ex.id}_${i + 1}.txt.gz`, gzipSync(t, { level: 9 })));
+  texts.forEach((t, i) => writeFileSync(`site/instrument/data/${ex.id}_${i + 1}.txt.gz`, gzipSync(t, { level: 9 })));
   const m = combine(s1, s2);
   const totals: [number, number] = [s1.counts.reduce((a, b) => a + b, 0), s2.counts.reduce((a, b) => a + b, 0)];
   const spread: Record<string, unknown> = {};

@@ -163,7 +163,7 @@ const POS_CACHE = new WeakMap<Mixed, { key: string; d1: Float64Array; d2: Float6
 
 export function allotaxonograph(m: Mixed, settings: Settings): string {
   const S = {
-    typeName: 'type', cellLength: 1 / 15, binWidth: 0.15, nContours: 9, contourCenterGap: 0.1,
+    typeName: 'type', nContours: 9, contourCenterGap: 0.1,
     labelFade: 0.65, topN: 40, maxLabelLength: 20, font: "'Latin Modern Roman', 'CMU Serif', 'Computer Modern', serif",
     background: 'split' as 'split' | 'blue', randomizeTies: false, seed: 1,
     ...settings,
@@ -211,6 +211,9 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   mapPoint = (k: number) => ({ x: X(d1[k], d2[k]), y: Y(d1[k], d2[k]), side: d1[k] < d2[k] || (d1[k] === d2[k] && x1[k] > x2[k]) ? -1 : 1 });
   const P = (a: number, b: number) => `${X(a, b).toFixed(2)},${Y(a, b).toFixed(2)}`;
   const D = axis.maxD;
+  // wide ranges (Twitter: 9 decades) keep the cell and label-row counts of a 5-decade map, so cells do not shrink
+  // (Peter, 2026-12-31); up to 5 decades these are Matlab's defaults, 1/15 and 0.15
+  const L = settings.cellLength ?? Math.max(1 / 15, D / 75), binWidth = settings.binWidth ?? Math.max(0.15, 0.03 * D);
 
   const out: string[] = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${esc(S.font)}">`);
@@ -250,7 +253,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   out.push(`<line x1="${X(0, 0)}" y1="${Y(0, 0)}" x2="${X(cEnd, cEnd)}" y2="${Y(cEnd, cEnd)}" stroke="${COLORS.axis}" stroke-width="0.6"/>`);
 
   // ------------------------------------------------ histogram cells (squares in log space, drawn as diamonds)
-  const L = S.cellLength;
+
   // counts only (numeric keys, no per-type lists: millions of types made this slow); members are found on demand
   const cells = new Map<number, { i: number; j: number; n: number }>();
   const cellKey = new Int32Array(N);
@@ -268,7 +271,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   cellOf = k => Math.floor(cellKey[k] / 65536) + ',' + (cellKey[k] % 65536);
   // marks for the exclusive types only where they make D infinite (Peter, 2026-12-31)
   const markStyle = Number.isFinite(div.D) ? 'none' : 'patch';
-  const marks = exclusiveMarks(markStyle, infiniteFor(meas, alpha), m, d1, d2, axis, S.cellLength, s, X, Y);
+  const marks = exclusiveMarks(markStyle, infiniteFor(meas, alpha), m, d1, d2, axis, L, s, X, Y);
   out.push(...marks.under);
   let maxCount = 1; for (const c of cells.values()) maxCount = Math.max(maxCount, c.n);
   const maxLog = Math.max(5, Math.ceil(Math.log10(maxCount)));
@@ -296,7 +299,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   const pr = (k: number) => Math.max(x1[k], x2[k]);
   for (let k = 0; k < N; k++) {
     if (el[k] <= 0 && !isInf(k)) continue;
-    const b = Math.floor(yrot(k) / S.binWidth);
+    const b = Math.floor(yrot(k) / binWidth);
     const e = bins.get(b) ?? { left: -1, right: -1 };
     // ties (e.g. a bin full of hapaxes) go to a fixed pseudo-random type, not the first in file (alphabetical) order
     const beats = (j: number) => j < 0 || score(k) > score(j) || (score(k) === score(j) && (isInf(k) && pr(k) !== pr(j) ? pr(k) > pr(j) : tie[k] > tie[j]));
@@ -306,7 +309,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   }
   const trunc = (w: string) => (w.length > S.maxLabelLength ? w.slice(0, S.maxLabelLength - 6) + '...' + w.slice(-3) : w);
   for (const [b, e] of bins) {
-    const yc = top0 + (b + 0.5) * S.binWidth * s;
+    const yc = top0 + (b + 0.5) * binWidth * s;
     for (const [k, side] of [[e.left, -1], [e.right, 1]] as const) {
       if (k < 0) continue;
       // Matlab: grey level (1 - delta / max delta)(1 - 0.35); Peter (2026-12-31) found 0.85 too strong, so back to Matlab's 0.65

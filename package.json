@@ -8,7 +8,7 @@
     "allotax": "dist/allotax.mjs"
   },
   "scripts": {
-    "build": "esbuild bin/allotax.ts --bundle --platform=node --format=esm --outfile=dist/allotax.mjs && esbuild web/app.ts --bundle --format=esm --minify --outfile=site/app.js",
+    "build": "esbuild bin/allotax.ts --bundle --platform=node --format=esm --outfile=dist/allotax.mjs && esbuild web/app.ts --bundle --format=esm --minify --outfile=site/instrument/app.js",
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts"
   },
   "devDependencies": {

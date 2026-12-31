@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code | Allotaxonometry</title>
+<meta name="description" content="Code for making allotaxonographs: the JavaScript allotaxonometer and the original MATLAB scripts.">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site"><div class="in">
+  <a class="brand" href="../">Allotaxonometry</a>
+  <nav>
+    <a href="../">Overview</a>
+    <a href="../instrument/">Allotaxonometer</a>
+    <a href="../papers/rank-turbulence-divergence/">Rank-turbulence divergence</a>
+    <a href="../papers/probability-turbulence-divergence/">Probability-turbulence divergence</a>
+    <a href="../code/" aria-current="page">Code</a>
+  </nav>
+</div></header>
+<main>
+<h1>Code</h1>
+<p class="lede">Making allotaxonographs</p>
+
+<h2>The allotaxonometer in JavaScript</h2>
+<p>The allotaxonometer is written in JavaScript (TypeScript) and runs the same way in the browser and in <a href="https://nodejs.org">Node</a>. Source and documentation: <a href="https://github.com/petersheridandodds/allotaxonometer">github.com/petersheridandodds/allotaxonometer</a>.</p>
+<ul class="notes">
+  <li><b>In the browser</b>: the <a href="../instrument/">allotaxonometer</a>, with examples, your own files (nothing is uploaded), the α dial and variance plot, search, and SVG and PDF export.</li>
+  <li><b>From the command line</b>: SVG and PDF allotaxonographs and flipbooks.</li>
+</ul>
+<pre>npm install
+npm run build
+node dist/allotax.mjs a.tsv b.tsv --measure ptd --alpha 3/4 -o figure.pdf
+node dist/allotax.mjs a.tsv b.tsv --measure rtd --sweep -o flipbook.pdf
+node dist/allotax.mjs --help</pre>
+<p>Inputs have one type per line, <code>type&lt;TAB&gt;count</code> or <code>type,count</code>. Every type is kept, including those seen once.</p>
+<p>Instruments include rank-turbulence divergence, probability-turbulence divergence, and other divergences that are sums over types: Jensen-Shannon, Hellinger, the Cichocki and Amari α- and β-families, and the measures surveyed by Cha (2007), each grouped by the PTD α it ranks types like.</p>
+
+<h2>The original MATLAB scripts</h2>
+<p>The figures and flipbooks in the papers were made with the original scripts, written in MATLAB (version R2019b). They remain on GitLab: <a href="https://gitlab.com/compstorylab/allotaxonometer">gitlab.com/compstorylab/allotaxonometer</a>. The core script is highly configurable and makes a range of allotaxonographs as well as simple unlabeled rank-rank histograms, for rank-turbulence divergence, probability-turbulence divergence, and generalized symmetric entropy divergence, which includes Jensen-Shannon divergence as a special case. The JavaScript port follows these scripts.</p>
+</main>
+<footer>© Computational Story Lab, 2020–2026. Source for this site and the allotaxonometer: <a href="https://github.com/petersheridandodds/allotaxonometer">github.com/petersheridandodds/allotaxonometer</a>.</footer>
+</body>
+</html>

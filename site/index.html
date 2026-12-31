@@ -1,84 +1,69 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Allotaxonometer</title>
-<meta name="claude:search" content="Interactive allotaxonometer comparing two systems of types, such as baby names in two years. Shows a diamond-shaped rank-rank or probability-probability histogram with contour lines, a ranked list of the types that contribute most to the divergence, and a spread plot against the tuning parameter alpha. Choose an instrument such as rank-turbulence or probability-turbulence divergence, slide alpha, hover cells and search types.">
-<style>
-  :root { --ink: #1b1b1b; --muted: #6b6b6b; --line: #d9d9d9; --blue: #2b67c6; --pale: #c3e6f3; --bg: #f6f6ee; --panel: #ffffff; --fig: #fffff5; --shadow: rgba(0,0,0,.12); }
-  :root[data-theme=dark] { --ink: #ececec; --muted: #a0a0a0; --line: #3c3c3c; --blue: #6aa8ff; --pale: #2f6f88; --bg: #0f1011; --panel: #1d1e20; --fig: #17181a; --shadow: rgba(0,0,0,.5); color-scheme: dark; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: 'Latin Modern Roman', 'CMU Serif', Georgia, serif; color: var(--ink); background: var(--bg); }
-  header { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
-  header h1 { font-size: 20px; margin: 0 8px 0 0; font-weight: normal; letter-spacing: .02em; }
-  label { font-size: 14px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-  select, input[type=text], input[type=search] { font: inherit; font-size: 14px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
-  input[type=range] { width: 260px; accent-color: var(--blue); }
-  #alphaOut { min-width: 3.5em; font-size: 16px; color: var(--ink); font-style: italic; }
-  button { font: inherit; font-size: 14px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer; }
-  button:hover { border-color: var(--blue); }
-  main { padding: 14px 20px 40px; }
-  #fig { background: var(--fig); border: 1px solid var(--line); border-radius: 6px; overflow: auto; }
-  #fig svg { display: block; width: 100%; height: auto; max-width: 1540px; }
-  #fig .cell:hover { stroke: #000 !important; stroke-width: 1.6; }
-  #fig .row { cursor: pointer; }
-  #fig .row:hover rect:first-child { fill: rgba(43,103,198,.08) !important; }
-  #fig .cell.hl { stroke: #000 !important; stroke-width: 2.6 !important; }
-  #fig .hlbox { fill: #fffbe3; stroke: #333; stroke-width: 1; }
-  :root[data-theme=dark] #fig .hlbox { fill: #4a3f17; stroke: #ddd; }
-  #fig .label.hl { color: var(--ink) !important; }
-  #fig .row.hl rect.hit { fill: #fffbe3 !important; stroke: #333; stroke-width: 1; }
-  #fig .dial { cursor: ew-resize; }
-  #figWrap { position: relative; min-height: 400px; }
-  #fig.loading svg { filter: blur(3px); opacity: .55; transition: filter .2s, opacity .2s; }
-  #busy { position: absolute; left: 32.5%; top: 42%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 10px;
-          background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 22px; box-shadow: 0 2px 12px rgba(0,0,0,.12); font-size: 15px; color: var(--ink); max-width: 420px; text-align: center; }
-  #busy[hidden] { display: none; }
-  #busy .spin { width: 34px; height: 34px; border: 3px solid var(--pale); border-top-color: var(--blue); border-radius: 50%; animation: spin .9s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  #drop { margin-top: 10px; padding: 14px; border: 1.5px dashed #b9b9b9; border-radius: 6px; color: var(--muted); font-size: 14px; text-align: center; }
-  #drop.over { border-color: var(--blue); color: var(--blue); }
-  #tip { position: fixed; pointer-events: none; background: var(--panel); border: 1px solid #bbb; border-radius: 4px; padding: 6px 9px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; max-width: 560px; z-index: 10; }
-  #tip table, table.found { border-collapse: collapse; font-size: 13px; }
-  #tip th, table.found th { font-weight: normal; color: var(--muted); text-align: center; border-bottom: 1px solid #999; padding: 1px 4px 2px; white-space: nowrap; }
-  #tip th.name, table.found th.name { text-align: left; }
-  #tip td, table.found td { padding: 1px 4px; white-space: nowrap; border-bottom: 1px solid #eee; }
-  #tip td.name, table.found td.name { font-weight: bold; }
-  #tip .num, table.found .num { text-align: right; font-variant-numeric: tabular-nums; }
-  #tip .num.l, table.found .num.l { text-align: left; }
-  #tip .lr, table.found .lr { color: var(--muted); padding: 1px 1px; }
-  #tip .sep, table.found .sep { padding-left: 12px; }
-  #tip tr.more td { color: var(--muted); border-bottom: 0; }
-  #tip tr.total td { border-top: 1px solid #999; border-bottom: 0; font-weight: bold; padding-top: 3px; }
-  #tip .note2 { margin-top: 5px; color: var(--ink); }
-  #tip .cap { color: var(--muted); margin-bottom: 4px; }
-  table.found { display: inline-table; vertical-align: middle; }
-  #status { font-size: 13px; color: var(--muted); }
-  .note { font-size: 13px; color: var(--muted); margin-top: 8px; }
-  @media print { header, #drop, .note { display: none; } main { padding: 0; } #fig { border: 0; } @page { size: landscape; margin: 0; } }
-</style>
+<title>Allotaxonometry</title>
+<meta name="description" content="Allotaxonometry: comparing complex systems with allotaxonographs, rank-turbulence divergence and probability-turbulence divergence. Papers, flipbooks, code and the interactive allotaxonometer.">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>Allotaxonometer</h1>
-  <label>Example <select id="example"></select></label>
-  <label>Instrument <select id="measure"></select></label>
-  <label>Find <input id="find" type="search" placeholder="type name" list="types" size="14"></label>
-  <datalist id="types"></datalist>
-  <label>Theme <select id="theme"><option value="system">system</option><option value="light">light</option><option value="dark">dark</option></select></label>
-  <button id="svgBtn">Download SVG</button>
-  <button id="copyBtn">Copy SVG</button>
-  <button id="printBtn">Print / PDF</button>
-  <span id="status"></span>
-</header>
+<header class="site"><div class="in">
+  <a class="brand" href="">Allotaxonometry</a>
+  <nav>
+    <a href="" aria-current="page">Overview</a>
+    <a href="instrument/">Allotaxonometer</a>
+    <a href="papers/rank-turbulence-divergence/">Rank-turbulence divergence</a>
+    <a href="papers/probability-turbulence-divergence/">Probability-turbulence divergence</a>
+    <a href="code/">Code</a>
+  </nav>
+</div></header>
 <main>
-  <div id="figWrap"><div id="fig"></div><div id="busy" hidden><div class="spin"></div><div id="busyText">loading…</div></div></div>
-  <div id="drop">Drop two files here (or <a href="#" id="pick">choose</a>) to compare your own systems: one type per line, <code>type⇥count</code> or <code>type,count</code>.
-    <input id="files" type="file" multiple accept=".tsv,.csv,.txt" hidden></div>
-  <p class="note">Set α by clicking or dragging along the α scale at top left or along the variance plot, or with the ← → keys; it snaps to the scale-equalizing α∗ (blue marks) when you come near. Every type is kept. Hover a cell to list its types; click a row of the list or search a type to find it on the map. All computing happens in your browser; nothing is uploaded.</p>
+<h1>Allotaxonometry</h1>
+<p class="lede">Comparing complex systems through the changing importance of their components.</p>
+<p>Complex systems often comprise many interacting parts of greatly varying number and size. Understanding how systems evolve, or how two systems compare, can be done powerfully through <em>allotaxonographs</em>: dashboards of coupled maps and lists that show changes in component importance. Rank-turbulence divergence and probability-turbulence divergence are tunable instruments of allotaxonometry that can be applied to any pair of complex systems with meaningfully rankable components.</p>
+
+<div class="buttons">
+  <a class="button primary" href="instrument/">Open the allotaxonometer</a>
+  <a class="button" href="papers/rank-turbulence-divergence/">Rank-turbulence divergence</a>
+  <a class="button" href="papers/probability-turbulence-divergence/">Probability-turbulence divergence</a>
+</div>
+
+<figure>
+  <a href="instrument/#measure=ptd&amp;alpha=0.75&amp;example=pride-and-prejudice-2grams"><img src="images/pride-and-prejudice-2grams-ptd.jpg" alt="Allotaxonograph comparing 2-grams in the first and second halves of Pride and Prejudice under probability-turbulence divergence with alpha = 3/4: a diamond-shaped histogram with contour lines on the left and a ranked list of the 2-grams contributing most on the right." loading="lazy"></a>
+  <figcaption>An allotaxonograph: 2-grams in the first and second halves of <i>Pride and Prejudice</i>, compared with probability-turbulence divergence at α = 3/4. Click to open it in the allotaxonometer.</figcaption>
+</figure>
+
+<h2>The allotaxonometer</h2>
+<p>The <a href="instrument/">allotaxonometer</a> runs in your browser. Choose one of the examples or drop in two files of your own (one type and its count per line), then tune α along the dial and watch the map and the list change. The variance plot at top right marks the scale-equalizing values of α. Alongside rank- and probability-turbulence divergence, the allotaxonometer offers many other divergences that are sums over types, so anyone who knows one of them can see how it behaves. Nothing is uploaded: your files stay on your computer.</p>
+
+<h2>Flipbook</h2>
+<figure>
+  <video controls muted loop playsinline preload="metadata" src="https://pdodds.w3.uvm.edu/permanent-share/2020-02-24allotaxonometer-flipbook-01-twitter-alpha.mp4"></video>
+  <figcaption>Flipbook S1 of the rank-turbulence divergence paper: word use on Twitter, the 2016 US Presidential Election versus the 2017 Charlottesville Unite the Right Rally, with α varied.</figcaption>
+</figure>
+
+<h2>Papers</h2>
+<div class="cards">
+  <div class="card">
+    <h3><a href="papers/rank-turbulence-divergence/">Allotaxonometry and rank-turbulence divergence</a></h3>
+    <p>A universal instrument for comparing complex systems.</p>
+    <p class="authors">P. S. Dodds, J. R. Minot, M. V. Arnold, T. Alshaabi, J. L. Adams, D. R. Dewhurst, T. J. Gray, M. R. Frank, A. J. Reagan, and C. M. Danforth</p>
+    <p><a href="https://arxiv.org/abs/2002.09770">arXiv:2002.09770</a> · 22 flipbooks</p>
+  </div>
+  <div class="card">
+    <h3><a href="papers/probability-turbulence-divergence/">Probability-turbulence divergence</a></h3>
+    <p>A tunable allotaxonometric instrument for comparing heavy-tailed categorical distributions.</p>
+    <p class="authors">P. S. Dodds, J. R. Minot, M. V. Arnold, T. Alshaabi, J. L. Adams, A. J. Reagan, and C. M. Danforth</p>
+    <p><a href="https://arxiv.org/abs/2008.13078">arXiv:2008.13078</a> · 7 flipbooks</p>
+  </div>
+  <div class="card">
+    <h3><a href="code/">Code</a></h3>
+    <p>The allotaxonometer in JavaScript: the page above, and a command-line tool for PDF and SVG figures and flipbooks.</p>
+    <p>The original MATLAB scripts remain on GitLab.</p>
+  </div>
+</div>
 </main>
-<div id="tip"></div>
-<script type="module" src="app.js"></script>
+<footer>© Computational Story Lab, 2020–2026. Source for this site and the allotaxonometer: <a href="https://github.com/petersheridandodds/allotaxonometer">github.com/petersheridandodds/allotaxonometer</a>.</footer>
 </body>
 </html>

@@ -64,6 +64,7 @@ export function svgsToPdf(svgs: string[], out: string, chrome: string) {
 }
 
 
+const USAGE = "allotax: allotaxonographs from the command line.\n\n  allotax <system1> <system2> [options]\n\nInputs: one type per line, \"type<TAB or comma>count\" (a header line is skipped).\nOptions:\n  --measure <id>      an id from the list below            (default ptd)\n  --alpha <a>         the instrument's parameter (alpha, or beta for beta): e.g. 1/3, 0.75, inf,\n                      star (= alpha_{*,1}), star2, ...   (default 1/3 for RTD/PTD, 1 for beta, 0 for alpha2)\n  --sweep             flipbook: one page per dial stop (PDF only)\n  --names \"A|B\"       system names                 (default: file names)\n  --type <word>       type name, e.g. word         (default type)\n  --theme <t>         light (cream) or dark          (default light)\n  -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)\n  --chrome <path>     browser used to print PDFs   (default: found automatically)";
 function main() {
   const { pos, opt } = parseArgs(process.argv.slice(2));
   if (opt.help || pos.length !== 2) {

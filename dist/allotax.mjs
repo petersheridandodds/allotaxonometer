@@ -36930,8 +36930,6 @@ var POS_CACHE = /* @__PURE__ */ new WeakMap();
 function allotaxonograph(m, settings) {
   const S = {
     typeName: "type",
-    cellLength: 1 / 15,
-    binWidth: 0.15,
     nContours: 9,
     contourCenterGap: 0.1,
     labelFade: 0.65,
@@ -36987,6 +36985,7 @@ function allotaxonograph(m, settings) {
   mapPoint = (k) => ({ x: X(d1[k], d2[k]), y: Y(d1[k], d2[k]), side: d1[k] < d2[k] || d1[k] === d2[k] && x1[k] > x2[k] ? -1 : 1 });
   const P = (a, b) => `${X(a, b).toFixed(2)},${Y(a, b).toFixed(2)}`;
   const D = axis.maxD;
+  const L = settings.cellLength ?? Math.max(1 / 15, D / 75), binWidth = settings.binWidth ?? Math.max(0.15, 0.03 * D);
   const out = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${esc2(S.font)}">`);
   out.push(`<rect width="${W}" height="${H}" fill="${COLORS.bg}"/>`);
@@ -37013,7 +37012,6 @@ function allotaxonograph(m, settings) {
   out.push('<g clip-path="url(#mapclip)">', ...contourPaths(meas, axis, alpha, S.nContours, S.contourCenterGap, X, Y), "</g>");
   const cEnd = Z === void 0 ? D : axis.nonzeroMaxD;
   out.push(`<line x1="${X(0, 0)}" y1="${Y(0, 0)}" x2="${X(cEnd, cEnd)}" y2="${Y(cEnd, cEnd)}" stroke="${COLORS.axis}" stroke-width="0.6"/>`);
-  const L = S.cellLength;
   const cells = /* @__PURE__ */ new Map();
   const cellKey = new Int32Array(N);
   for (let k = 0; k < N; k++) {
@@ -37036,7 +37034,7 @@ function allotaxonograph(m, settings) {
   };
   cellOf = (k) => Math.floor(cellKey[k] / 65536) + "," + cellKey[k] % 65536;
   const markStyle = Number.isFinite(div.D) ? "none" : "patch";
-  const marks = exclusiveMarks(markStyle, infiniteFor(meas, alpha), m, d1, d2, axis, S.cellLength, s, X, Y);
+  const marks = exclusiveMarks(markStyle, infiniteFor(meas, alpha), m, d1, d2, axis, L, s, X, Y);
   out.push(...marks.under);
   let maxCount = 1;
   for (const c of cells.values()) maxCount = Math.max(maxCount, c.n);
@@ -37069,7 +37067,7 @@ function allotaxonograph(m, settings) {
   const pr = (k) => Math.max(x1[k], x2[k]);
   for (let k = 0; k < N; k++) {
     if (el[k] <= 0 && !isInf(k)) continue;
-    const b = Math.floor(yrot(k) / S.binWidth);
+    const b = Math.floor(yrot(k) / binWidth);
     const e = bins.get(b) ?? { left: -1, right: -1 };
     const beats = (j) => j < 0 || score(k) > score(j) || score(k) === score(j) && (isInf(k) && pr(k) !== pr(j) ? pr(k) > pr(j) : tie[k] > tie[j]);
     if (d1[k] < d2[k] || d1[k] === d2[k] && x1[k] > x2[k]) {
@@ -37079,7 +37077,7 @@ function allotaxonograph(m, settings) {
   }
   const trunc = (w) => w.length > S.maxLabelLength ? w.slice(0, S.maxLabelLength - 6) + "..." + w.slice(-3) : w;
   for (const [b, e] of bins) {
-    const yc = top0 + (b + 0.5) * S.binWidth * s;
+    const yc = top0 + (b + 0.5) * binWidth * s;
     for (const [k, side] of [[e.left, -1], [e.right, 1]]) {
       if (k < 0) continue;
       const fill = isInf(k) ? COLORS.ink : mix(COLORS.ink, COLORS.bg, (1 - el[k] / maxEl) * S.labelFade);
@@ -37730,6 +37728,21 @@ function svgsToPdf(svgs, out, chrome) {
   ], { stdio: "ignore" });
   rmSync(dir, { recursive: true, force: true });
 }
+var USAGE = `allotax: allotaxonographs from the command line.
+
+  allotax <system1> <system2> [options]
+
+Inputs: one type per line, "type<TAB or comma>count" (a header line is skipped).
+Options:
+  --measure <id>      an id from the list below            (default ptd)
+  --alpha <a>         the instrument's parameter (alpha, or beta for beta): e.g. 1/3, 0.75, inf,
+                      star (= alpha_{*,1}), star2, ...   (default 1/3 for RTD/PTD, 1 for beta, 0 for alpha2)
+  --sweep             flipbook: one page per dial stop (PDF only)
+  --names "A|B"       system names                 (default: file names)
+  --type <word>       type name, e.g. word         (default type)
+  --theme <t>         light (cream) or dark          (default light)
+  -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)
+  --chrome <path>     browser used to print PDFs   (default: found automatically)`;
 function main() {
   const { pos, opt } = parseArgs(process.argv.slice(2));
   if (opt.help || pos.length !== 2) {
