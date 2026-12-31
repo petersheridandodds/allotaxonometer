@@ -165,8 +165,10 @@ function highlight(k: number) {
 function describe(k: number, el?: Float64Array) {
   const m = state!.m;
   const r = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
-  return `<tr><td><b>${escapeHtml(m.types[k])}</b></td><td class="num">${r(m.counts[0][k])} · ${r(m.counts[1][k])}</td><td class="num">rank ${r(m.ranks[0][k])}⇌${r(m.ranks[1][k])}</td>${el ? `<td class="num">${(100 * el[k]).toPrecision(2)}%</td>` : ''}</tr>`;
+  return `<tr><td class="name">${escapeHtml(m.types[k])}</td><td class="num">${r(m.counts[0][k])}</td><td class="lr">⇔</td><td class="num l">${r(m.counts[1][k])}</td><td class="num sep">${r(m.ranks[0][k])}</td><td class="lr">⇔</td><td class="num l">${r(m.ranks[1][k])}</td>${el ? `<td class="num sep">${(100 * el[k]).toPrecision(2)}%</td>` : ''}</tr>`;
 }
+const TABLE_HEAD = (typeName: string, el: boolean) =>
+  `<thead><tr><th class="name">${typeName}</th><th colspan="3">counts</th><th colspan="3" class="sep">ranks</th>${el ? '<th class="sep">contribution</th>' : ''}</tr></thead>`;
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 let elCache: { key: string; el: Float64Array } | null = null;
@@ -186,9 +188,9 @@ fig.addEventListener('mousemove', ev => {
     const el = elements(), tie = state!.tie;
     // largest contributions first; equal contributions (tied ranks or counts) in a fixed random order
     ks.sort((a, b) => el[b] - el[a] || tie[a] - tie[b]);
-    tip.innerHTML = `<div style="color:#6b6b6b;margin-bottom:3px">${ks.length.toLocaleString()} ${ks.length > 1 ? state!.typePlural : state!.typeName} in this cell · counts · ranks · contribution</div><table>${ks.slice(0, 10).map(k => describe(k, el)).join('')}</table>${ks.length > 10 ? `<div style="color:#6b6b6b">… and ${(ks.length - 10).toLocaleString()} more</div>` : ''}`;
+    tip.innerHTML = `<div class="cap">${ks.length.toLocaleString()} ${ks.length > 1 ? state!.typePlural : state!.typeName} in this cell${ks.length > 10 ? ', 10 shown' : ''}</div><table>${TABLE_HEAD(state!.typeName, true)}<tbody>${ks.slice(0, 10).map(k => describe(k, el)).join('')}</tbody></table>${ks.length > 10 ? `<div style="color:#6b6b6b">… and ${(ks.length - 10).toLocaleString()} more</div>` : ''}`;
     tip.style.display = 'block';
-    tip.style.left = Math.min(ev.clientX + 14, innerWidth - 360) + 'px';
+    tip.style.left = Math.min(ev.clientX + 14, innerWidth - 570) + 'px';
     tip.style.top = ev.clientY + 14 + 'px';
   } else tip.style.display = 'none';
 });
@@ -204,7 +206,7 @@ $('find').addEventListener('change', e => {
   const k = state.m.types.findIndex(t => t.toLowerCase() === v);
   if (k < 0) { status.textContent = `“${v}” not found`; return; }
   found = k; highlight(k);
-  status.innerHTML = `<table style="display:inline">${describe(k, elements())}</table>`;
+  status.innerHTML = `<table class="found">${TABLE_HEAD(state.typeName, true)}<tbody>${describe(k, elements())}</tbody></table>`;
 });
 
 measureSel.addEventListener('change', render);

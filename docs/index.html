@@ -30,8 +30,18 @@
   #fig .dial { cursor: ew-resize; }
   #drop { margin-top: 10px; padding: 14px; border: 1.5px dashed #b9b9b9; border-radius: 6px; color: var(--muted); font-size: 14px; text-align: center; }
   #drop.over { border-color: var(--blue); color: var(--blue); }
-  #tip { position: fixed; pointer-events: none; background: white; border: 1px solid #bbb; border-radius: 4px; padding: 6px 9px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; max-width: 340px; z-index: 10; }
-  #tip table { border-collapse: collapse; } #tip td { padding: 0 6px 0 0; white-space: nowrap; } #tip .num { text-align: right; color: var(--muted); }
+  #tip { position: fixed; pointer-events: none; background: white; border: 1px solid #bbb; border-radius: 4px; padding: 6px 9px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; max-width: 560px; z-index: 10; }
+  #tip table, table.found { border-collapse: collapse; font-size: 13px; }
+  #tip th, table.found th { font-weight: normal; color: var(--muted); text-align: center; border-bottom: 1px solid #999; padding: 1px 4px 2px; white-space: nowrap; }
+  #tip th.name, table.found th.name { text-align: left; }
+  #tip td, table.found td { padding: 1px 4px; white-space: nowrap; border-bottom: 1px solid #eee; }
+  #tip td.name, table.found td.name { font-weight: bold; }
+  #tip .num, table.found .num { text-align: right; font-variant-numeric: tabular-nums; }
+  #tip .num.l, table.found .num.l { text-align: left; }
+  #tip .lr, table.found .lr { color: var(--muted); padding: 1px 1px; }
+  #tip .sep, table.found .sep { padding-left: 12px; }
+  #tip .cap { color: var(--muted); margin-bottom: 4px; }
+  table.found { display: inline-table; vertical-align: middle; }
   #status { font-size: 13px; color: var(--muted); }
   .note { font-size: 13px; color: var(--muted); margin-top: 8px; }
   @media print { header, #drop, .note { display: none; } main { padding: 0; } #fig { border: 0; } @page { size: landscape; margin: 0; } }
