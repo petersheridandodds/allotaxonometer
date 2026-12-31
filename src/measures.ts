@@ -17,7 +17,8 @@ export interface Measure {
   tunable: boolean;             // has a parameter alpha
   /** For fixed measures: the PTD alpha they behave like near the diagonal (Cha 2007 classification). */
   effectiveAlpha?: number;
-  alphaRange?: [number, number];
+  /** Tunable measures: the parameter, its range and dial scale. */
+  param?: Param;
   /** The term depends only on the ratio x1/x2 (at every alpha, or at alpha = 0 for RTD/PTD): contours are the
    *  lines x1/x2 = const, vertical on the page. */
   ratioOnly?: boolean;
@@ -31,6 +32,77 @@ export interface Measure {
   formula(alphaLabel: string): string;
   note?: string;
 }
+
+/** A tunable measure's parameter: its symbol, range, and the scale its dial and variance plot use. */
+export interface Param {
+  tex: string;                  // '\\alpha', '\\beta'
+  plain: string;                // 'α', 'β'
+  lo: number; hi: number;       // usable values (hi may be Infinity)
+  /** Position on the dial in [0, 1]. */
+  pos(v: number): number;
+  /** Values marked and labelled on the dial and the variance plot's axis. */
+  marks: number[];
+  /** Marks outside [lo, hi] are drawn dashed: the limit is excluded (e.g. 1 for the type-2 alpha-divergence). */
+  /** Values the dial snaps to (scale-equalizing peaks are added to these). */
+  stops: number[];
+  /** Grid for the variance curve; peaks are looked for on grid values <= peakTop. */
+  grid: number[];
+  peakTop: number;
+  /** Whether the grid's first point may count as a peak (yes for alpha from 0.02; no where the grid is cut short). */
+  firstCanPeak?: boolean;
+  default: number;
+}
+
+const atanPos = (v: number) => (v === Infinity ? 1 : (2 / Math.PI) * Math.atan(v));
+const twelfths = (from: number, to: number) => Array.from({ length: Math.round((to - from) * 12) + 1 }, (_, i) => from + i / 12);
+
+/** RTD and PTD's alpha, on the arctan scale of figallotaxonometer9000.m: 0 -> 0, 1 -> 1/2, infinity -> 1. */
+export const ALPHA_PARAM: Param = {
+  tex: '\\alpha', plain: 'α', lo: 0, hi: Infinity, pos: atanPos,
+  marks: [0, 1 / 4, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 5, Infinity],
+  stops: [...twelfths(0, 2), 5 / 2, 3, 4, 5, 10, Infinity],
+  // the PTD paper's grid, 0.02 to 3 in steps of 0.02, then points evenly spaced on the arctan scale toward infinity
+  grid: [
+    ...Array.from({ length: 150 }, (_, i) => Math.round(2 * (i + 1)) / 100),
+    ...Array.from({ length: 160 }, (_, i) => Math.tan(((i + 1) / 161) * Math.PI / 2)).filter(a => a > 3 + 1e-9),
+  ],
+  peakTop: 3,
+  default: 1 / 3,
+};
+
+/** The Jensen beta-divergence's beta, on the same arctan scale, from just above 0 to 20 (beta = 1 is JSD). */
+const BETA_TOP = 20;
+export const BETA_PARAM: Param = {
+  tex: '\\beta', plain: 'β', lo: 0.04, hi: BETA_TOP, pos: v => atanPos(v) / atanPos(BETA_TOP),
+  marks: [0, 1 / 4, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 5, 20],
+  stops: [...Array.from({ length: 24 }, (_, i) => (i + 1) / 6), 5, 6, 8, 10, 15, 20],
+  // the alpha grid doubled: 0.04 to 6 in steps of 0.04, then arctan-spaced points to 20
+  grid: [
+    ...Array.from({ length: 150 }, (_, i) => Math.round(4 * (i + 1)) / 100),
+    ...Array.from({ length: 160 }, (_, i) => Math.tan(((i + 1) / 161) * Math.PI / 2)).filter(b => b > 6 + 1e-9 && b <= BETA_TOP),
+  ],
+  peakTop: 6,
+  default: 1,
+};
+
+/** Cichocki and Amari's alpha for the symmetric alpha-divergence of type 2: finite for alpha < 1 (alpha = 0 is JSD,
+ *  -1 triangular discrimination). Arctan scale from -infinity (0) through 0 (2/3) to 1 (1). */
+const A2_LO = -10, A2_HI = 0.95;
+const a2pos = (v: number) => (atanPos(Math.abs(v)) * Math.sign(v) + 1) / (1 + atanPos(1));
+export const ALPHA2_PARAM: Param = {
+  tex: '\\alpha', plain: 'α', lo: A2_LO, hi: A2_HI, pos: a2pos,
+  marks: [-10, -2, -1, -1 / 2, 0, 1 / 2, 1],
+  stops: [-10, -8, -6, -5, -4, -3, -5 / 2, -2, -3 / 2, ...twelfths(-1, 11 / 12)],
+  // evenly spaced on the dial's scale
+  grid: Array.from({ length: 200 }, (_, i) => {
+    const t0 = a2pos(A2_LO), t1 = a2pos(A2_HI), t = t0 + (t1 - t0) * i / 199;
+    const s = t * (1 + atanPos(1)) - 1;
+    return +(Math.sign(s) * Math.tan(Math.abs(s) * Math.PI / 2)).toFixed(4);
+  }),
+  peakTop: A2_HI,
+  firstCanPeak: false,
+  default: 0,
+};
 
 export interface Result { D: number; elements: Float64Array; normalization: number; order: Uint32Array }
 
@@ -77,21 +149,20 @@ const TURB_FORMULA = (a: string) =>
 // (max, min, cosine), or infinite for types found in only one system (KL, Jeffreys, Pearson/Neyman chi2, ...).
 export const MEASURES: Measure[] = [
   {
-    id: 'rtd', name: 'Rank-Turbulence Divergence', symbol: 'R', basis: 'rank', tunable: true, alphaRange: [0, Infinity],
+    id: 'rtd', name: 'Rank-Turbulence Divergence', symbol: 'R', basis: 'rank', tunable: true, param: ALPHA_PARAM,
     term: turbulenceTerm, partner: turbulencePartner, compute: rtd, formula: TURB_FORMULA,
   },  {
-    id: 'ptd', name: 'Probability-Turbulence Divergence', symbol: 'P', basis: 'probability', tunable: true, alphaRange: [0, Infinity],
+    id: 'ptd', name: 'Probability-Turbulence Divergence', symbol: 'P', basis: 'probability', tunable: true, param: ALPHA_PARAM,
     term: turbulenceTerm, partner: turbulencePartner, compute: ptd, formula: TURB_FORMULA,
   },  {
-    id: 'beta', name: 'Jensen β-Divergence', symbol: 'β', basis: 'probability', tunable: true,
+    id: 'beta', name: 'Jensen β-Divergence', symbol: 'Jβ', basis: 'probability', tunable: true, param: BETA_PARAM,
     // The β-divergence symmetrized through the mixture m = (p+q)/2, as JSD symmetrizes KL:
     //   [d_β(p‖m) + d_β(q‖m)] / 2 ∝ (p^β + q^β − 2 m^β) / (β(β−1)),
-    // which is exactly JSD at β = 1 and (p−q)²/4 at β = 2. β = 2α (effective PTD alpha β/2), so JSD sits at α = 1/2.
-    // Finite for exclusive types at every β > 0.
-    alphaRange: [0.01, 10],
-    term(p, q, a) {
+    // exactly JSD at β = 1 and squared Euclidean at β = 2; near the diagonal it ranks types like PTD with α = β/2.
+    // Finite for exclusive types at every β > 0. Tuned by β itself (Peter, 2026-12-31).
+    term(p, q, b) {
       if (p === q) return 0;
-      const b = 2 * a, m = 0.5 * (p + q);
+      const m = 0.5 * (p + q);
       if (Math.abs(b - 1) < 1e-6) {
         const v = 0.5 * xlogy(p, p / m) + 0.5 * xlogy(q, q / m);
         return v > 0 ? v : 0;
@@ -99,8 +170,27 @@ export const MEASURES: Measure[] = [
       const v = (Math.pow(p, b) + Math.pow(q, b) - 2 * Math.pow(m, b)) / (2 * b * (b - 1));
       return v > 0 ? v : 0;
     },
-    formula: a => `(v1^{β} + v2^{β} − 2m^{β}) / (β(β−1)), β = 2·${a}, m = (v1+v2)/2`,
-    note: 'β = 2α. The β-divergence symmetrized through the mixture m, as JSD symmetrizes KL: β = 1 (α = 1/2) is exactly JSD, β = 2 (α = 1) is squared Euclidean.',
+    formula: () => '(v1^{β} + v2^{β} − 2m^{β}) / (β(β−1)), m = (v1+v2)/2',
+    note: 'The β-divergence symmetrized through the mixture m, as JSD symmetrizes KL: β = 1 is exactly JSD, β = 2 squared Euclidean. Ranks types near the diagonal like PTD with α = β/2.',
+  },  {
+    id: 'alpha2', name: 'Symmetric α-Divergence (Type-2)', symbol: 'A2', basis: 'probability', tunable: true, param: ALPHA2_PARAM,
+    // Cichocki and Amari (2010), Eq. 37: [D_A(P‖M) + D_A(Q‖M)], M = (P+Q)/2, with Peter's 1/2 scaling as in
+    // alpha_divergence_symmetric_type2.m. alpha = 0 is JSD, -1 triangular discrimination, 2 symmetric chi-square;
+    // finite for exclusive types only for alpha < 1. Every member ranks shared types like Hellinger (effective PTD alpha 1/2);
+    // alpha only shifts weight between shared and exclusive types.
+    effectiveAlpha: 1 / 2,
+    term(p, q, a) {
+      if (p === q) return 0;
+      const m = 0.5 * (p + q);
+      if (Math.abs(a) < 1e-9) {
+        const v = 0.5 * xlogy(p, p / m) + 0.5 * xlogy(q, q / m);
+        return v > 0 ? v : 0;
+      }
+      const v = ((Math.pow(p, 1 - a) + Math.pow(q, 1 - a)) * Math.pow(m, a) - 2 * m) / (2 * a * (a - 1));
+      return v > 0 ? v : 0;
+    },
+    formula: () => '((v1^{1−α} + v2^{1−α}) m^{α} − 2m) / (α(α−1))',
+    note: 'Cichocki and Amari (2010), Eq. 37. α = 0 is JSD, α = −1 triangular discrimination. Finite only for α < 1. Ranks shared types like Hellinger at every α.',
   },
   {
     id: 'canberra', ratioOnly: true, name: 'Canberra Distance', symbol: 'C', basis: 'probability', tunable: false, effectiveAlpha: 0,
@@ -164,6 +254,14 @@ export const MEASURES: Measure[] = [
     id: 'lorentzian', name: 'Lorentzian Distance', symbol: 'Lo', basis: 'probability', tunable: false, effectiveAlpha: 1,
     term: (p, q) => Math.log1p(Math.abs(p - q)),
     formula: () => 'ln(1 + |v1 − v2|)',
+  },
+  {
+    // Cha (2007) eq. 30: d = Σ max(p, q) / Σ (p + q). Its per-type term is max(p, q), exactly PTD at α = ∞;
+    // types with equal probabilities are left out here so that identical systems give 0 (Motyka itself gives 1/2).
+    id: 'motyka', name: 'Motyka Distance', symbol: 'M', basis: 'probability', tunable: false, effectiveAlpha: Infinity,
+    term: (p, q) => (p === q ? 0 : Math.max(p, q)),
+    formula: () => 'max(v1, v2)',
+    note: 'Per-type term max(p, q), as PTD at α = ∞. Types equal in both systems count 0 here (Motyka counts them, so its minimum is 1/2).',
   },
 ];
 

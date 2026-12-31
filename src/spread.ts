@@ -21,31 +21,22 @@ export interface SpreadCurve {
   peaks: { alpha: number; variance: number }[];
 }
 
-/** The paper's alpha grid (scale-equalizing-PTD-corpora-data009.js): 0.02 to 3 in steps of 0.02. */
-export const PEAK_GRID_TOP = 3;
+/** Peaks need prominence of at least a fifth of the curve's maximum (the PTD paper's rule). */
 export const PROMINENCE_SHARE = 0.2;
-
-// evenly spaced on the arctan scale used for alpha (figallotaxonometer9000.m), from just above 0 to just below infinity
-// The paper's grid up to 3 (peaks are found on it), then points evenly spaced on the arctan alpha scale
-// of figallotaxonometer9000.m out toward infinity, so the curve can be drawn on that scale.
-export const DEFAULT_ALPHAS = [
-  ...Array.from({ length: 150 }, (_, i) => Math.round(2 * (i + 1)) / 100),
-  ...Array.from({ length: 160 }, (_, i) => Math.tan(((i + 1) / 161) * Math.PI / 2)).filter(a => a > PEAK_GRID_TOP + 1e-9),
-];
 
 /**
  * Peaks of the variance curve, as in the PTD scale-equalizing paper: a local maximum whose prominence (height
  * above the higher of the two lowest points separating it from any higher part of the curve) is at least a
  * fifth of the curve's maximum; the grid's last point is never a peak. Numbered by height, highest first.
  */
-export function curvePeaks(alphas: number[], v: number[], share = PROMINENCE_SHARE): { alpha: number; variance: number }[] {
-  const idx = alphas.map((a, i) => i).filter(i => alphas[i] <= PEAK_GRID_TOP + 1e-9 && Number.isFinite(v[i]));
+export function curvePeaks(alphas: number[], v: number[], peakTop = 3, share = PROMINENCE_SHARE, firstCanPeak = true): { alpha: number; variance: number }[] {
+  const idx = alphas.map((a, i) => i).filter(i => alphas[i] <= peakTop + 1e-9 && Number.isFinite(v[i]));
   const a = idx.map(i => alphas[i]), y = idx.map(i => v[i]);
   if (!y.length) return [];
   const highest = Math.max(...y), peaks = [];
   for (let i = 0; i < y.length - 1; i++) {
     const h = y[i];
-    if (!((i === 0 || y[i - 1] < h) && y[i + 1] <= h)) continue;
+    if (!((i === 0 ? firstCanPeak : y[i - 1] < h) && y[i + 1] <= h)) continue;
     let lL = h, lB = false, rL = h, rB = false;
     for (let j = i - 1; j >= 0; j--) { if (y[j] > h) { lB = true; break; } lL = Math.min(lL, y[j]); }
     for (let j = i + 1; j < y.length; j++) { if (y[j] > h) { rB = true; break; } rL = Math.min(rL, y[j]); }
@@ -56,7 +47,8 @@ export function curvePeaks(alphas: number[], v: number[], share = PROMINENCE_SHA
 }
 
 export function spreadCurve(meas: Measure, x1: Float64Array, x2: Float64Array, totals: [number, number],
-  K = 40, alphas = DEFAULT_ALPHAS): SpreadCurve {
+  K = 40, alphas?: number[]): SpreadCurve {
+  const par = meas.param!;
   const N = x1.length;
   let hi = -Infinity, minPos = Infinity;
   for (let i = 0; i < N; i++) {
@@ -70,13 +62,11 @@ export function spreadCurve(meas: Measure, x1: Float64Array, x2: Float64Array, t
   const vf = meas.basis === 'probability' ? Math.log10(0.5 / maxTot) : Math.log10(minPos);
   const lo = meas.basis === 'probability' ? -Math.log10(maxTot) : Math.log10(minPos);
   const one = (a: number) => spreadAt(meas, x1, x2, a, K, vf, hi - lo);
-  const aTop = meas.alphaRange?.[1] ?? Infinity;
-  const aBot = meas.alphaRange?.[0] ?? 0;
-  alphas = alphas.filter(a => a < aTop && a >= aBot);
+  alphas = (alphas ?? par.grid).filter(a => a >= par.lo && a <= par.hi && a !== Infinity);
   const r = alphas.map(one);
-  const inf = meas.tunable && meas.alphaRange?.[1] === Infinity ? one(Infinity) : null;
+  const inf = par.hi === Infinity ? one(Infinity) : null;
   const variance = r.map(x => x[0]);
-  return { alphas, K, variance, varianceInfinity: inf ? inf[0] : null, mad: r.map(x => x[1]), madInfinity: inf ? inf[1] : null, peaks: curvePeaks(alphas, variance) };
+  return { alphas, K, variance, varianceInfinity: inf ? inf[0] : null, mad: r.map(x => x[1]), madInfinity: inf ? inf[1] : null, peaks: curvePeaks(alphas, variance, par.peakTop, PROMINENCE_SHARE, par.firstCanPeak ?? true) };
 }
 
 /** [variance, mean absolute deviation] of the top-K positions along the contour. */

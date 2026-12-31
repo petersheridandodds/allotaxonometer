@@ -6,8 +6,9 @@
 // Inputs: one type per line, "type<TAB or comma>count" (a header line is skipped).
 // Options:
 //   --measure <id>      an id from the list below            (default ptd)
-//   --alpha <a>         e.g. 1/3, 0.75, inf, star (= alpha_{*,1}), star2, ...   (default 1/3)
-//   --sweep             flipbook: one page per alpha in 0, 1/12, ..., 2, 3, 5, inf (PDF only)
+//   --alpha <a>         the instrument's parameter (alpha, or beta for beta): e.g. 1/3, 0.75, inf,
+//                       star (= alpha_{*,1}), star2, ...   (default 1/3 for RTD/PTD, 1 for beta, 0 for alpha2)
+//   --sweep             flipbook: one page per dial stop (PDF only)
 //   --names "A|B"       system names                 (default: file names)
 //   --type <word>       type name, e.g. word         (default type)
 //   -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)
@@ -61,7 +62,7 @@ export function svgsToPdf(svgs: string[], out: string, chrome: string) {
   rmSync(dir, { recursive: true, force: true });
 }
 
-const USAGE = "allotax: allotaxonographs from the command line.\n\n  allotax <system1> <system2> [options]\n\nInputs: one type per line, \"type<TAB or comma>count\" (a header line is skipped).\nOptions:\n  --measure <id>      an id from the list below            (default ptd)\n  --alpha <a>         e.g. 1/3, 0.75, inf, star (= alpha_{*,1}), star2, ...   (default 1/3)\n  --sweep             flipbook: one page per alpha in 0, 1/12, ..., 2, 3, 5, inf (PDF only)\n  --names \"A|B\"       system names                 (default: file names)\n  --type <word>       type name, e.g. word         (default type)\n  -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)\n  --chrome <path>     browser used to print PDFs   (default: found automatically)";
+const USAGE = "allotax: allotaxonographs from the command line.\n\n  allotax <system1> <system2> [options]\n\nInputs: one type per line, \"type<TAB or comma>count\" (a header line is skipped).\nOptions:\n  --measure <id>      an id from the list below            (default ptd)\n  --alpha <a>         the instrument's parameter (alpha, or beta for beta): e.g. 1/3, 0.75, inf,\n                      star (= alpha_{*,1}), star2, ...   (default 1/3 for RTD/PTD, 1 for beta, 0 for alpha2)\n  --sweep             flipbook: one page per dial stop (PDF only)\n  --names \"A|B\"       system names                 (default: file names)\n  --type <word>       type name, e.g. word         (default type)\n  -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)\n  --chrome <path>     browser used to print PDFs   (default: found automatically)";
 
 function main() {
   const { pos, opt } = parseArgs(process.argv.slice(2));
@@ -81,8 +82,8 @@ function main() {
   const totals: [number, number] = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
   const spread = meas.tunable ? spreadCurve(meas, x1, x2, totals, 40) : false;
   const alphas = opt.sweep
-    ? [...Array.from({ length: 25 }, (_, i) => i / 12), 3, 5, Infinity].filter(a => a >= (meas.alphaRange?.[0] ?? 0) && a <= (meas.alphaRange?.[1] ?? Infinity))
-    : [starAlpha((opt.alpha as string) ?? '1/3')];
+    ? (meas.param ? meas.param.stops.filter(a => a >= meas.param!.lo && a <= meas.param!.hi) : [1])
+    : [opt.alpha === undefined ? (meas.param?.default ?? 1) : starAlpha(opt.alpha as string)];
   function starAlpha(s: string): number {
     const k = /^star(\d*)$/.exec(s);
     if (!k) return parseAlpha(s);

@@ -3,13 +3,14 @@
 Allotaxonographs in JavaScript: the map-and-list comparison of two complex
 systems, for rank-turbulence divergence (RTD), probability-turbulence divergence
 (PTD), the Jensen β-divergence (the β-divergence symmetrized through the
-mixture, exactly Jensen-Shannon at β = 1), and other probability-based measures
+mixture, exactly Jensen-Shannon at β = 1, tuned by β), Cichocki and Amari's
+symmetric α-divergence of type 2 (Jensen-Shannon at α = 0), and other probability-based measures
 that are sums over types (JSD, Hellinger, L1, squared Euclidean, triangular χ²,
-Canberra, ...). Every type is kept. All text in the figure is typeset by
+Canberra, Motyka, ...). Every type is kept. All text in the figure is typeset by
 MathJax (one font throughout, as in the papers).
 
 - **PDF and SVG from Node**: `bin/allotax.ts` (bundled as `dist/allotax.mjs`).
-- **Interactive page**: `docs/index.html`, with an alpha dial, instrument picker,
+- **Interactive page**: `site/index.html`, with an alpha dial, instrument picker,
   hover to list a cell's types, search, the top-40 variance plot with the current
   alpha marked, and SVG/PDF export. Everything runs in the browser.
 
@@ -27,7 +28,10 @@ PDF output prints the SVG with a local Chrome/Chromium (found automatically, or
 
 ## Interactive page
 
-`npm run build`, then serve `docs/` (for example `npx serve docs`).
+Online at https://petersheridandodds.github.io/allotaxonometer/ once GitHub Pages is switched on (Settings → Pages → Source: GitHub Actions); `.github/workflows/pages.yml` publishes `site/` on every push to main.
+
+
+`npm run build`, then serve `site/` (for example `npx serve site`).
 Settings are kept in the URL, e.g. `#measure=ptd&alpha=0.75`.
 
 ## Adding a measure
@@ -51,7 +55,7 @@ The original Matlab (gitlab.com/compstorylab/allotaxonometer,
 
 ## Examples for the web page
 
-`docs/data/` holds the examples (gzipped `type<TAB>count` files) and `examples.json`, which carries each
+`site/data/` holds the examples (gzipped `type<TAB>count` files) and `examples.json`, which carries each
 example's precomputed α-scale variance curves (top 40) and their peaks α∗,k, found with the PTD
 scale-equalizing paper's rule (local maxima with prominence ≥ 1/5 of the curve's maximum, on the grid
 0.02, 0.04, …, 3). Rebuild them with

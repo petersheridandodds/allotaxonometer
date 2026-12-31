@@ -1,7 +1,7 @@
 // Interactive allotaxonometer: same renderer as the CLI, driven by controls.
 import { combine, type Mixed, type System } from '../src/core.ts';
-import { allotaxonograph } from '../src/allotaxonograph.ts';
-import { MEASURES, measureById, values, compute, measureLabel, alphaPosition } from '../src/measures.ts';
+import { allotaxonograph, mapPoint, mapLabel } from '../src/allotaxonograph.ts';
+import { MEASURES, measureById, values, compute, measureLabel, type Param } from '../src/measures.ts';
 import { spreadCurve, type SpreadCurve } from '../src/spread.ts';
 import { parseSystem } from '../src/io.ts';
 
@@ -9,9 +9,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const fig = $('fig'), tip = $('tip'), status = $('status');
 const measureSel = $<HTMLSelectElement>('measure'), exampleSel = $<HTMLSelectElement>('example');
 
-// alpha stops: 0, 1/12, ..., 2 (the Matlab dial resolution), then 5/2, 3, 4, 5, 10, infinity;
-// the scale-equalizing peaks alpha_{*,k} of the current instrument are added to these.
-const STOPS = [...Array.from({ length: 25 }, (_, i) => i / 12), 5 / 2, 3, 4, 5, 10, Infinity];
+// Each tunable instrument's parameter has its own stops (for RTD/PTD alpha: 0, 1/12, ..., 2, the Matlab dial
+// resolution, then 5/2, 3, 4, 5, 10, infinity); the scale-equalizing peaks of the current instrument are added to these.
 const fmtAlpha = (a: number) => {
   if (a === Infinity) return '∞';
   const n = Math.round(a * 12);
@@ -37,18 +36,23 @@ let alpha = 1 / 3;
   measureSel.value = 'ptd';
 }
 
-const range = (id: string) => measureById(id).alphaRange ?? [0, Infinity];
+const paramOf = (id: string): Param => measureById(id).param!;
+let lastParam: Param | null = null;
 function peaksFor(id: string): number[] {
   const sp = state && measureById(id).tunable ? spreadFor(id) : false;
   return sp ? sp.peaks.map(p => p.alpha) : [];
 }
 function stopsFor(id: string) {
-  const [bot, top] = range(id);
-  return [...new Set([...STOPS, ...peaksFor(id)])].filter(a => a >= bot && a <= top).sort((a, b) => a - b);
+  const p = paramOf(id);
+  return [...new Set([...p.stops, ...peaksFor(id)])].filter(a => a >= p.lo && a <= p.hi).sort((a, b) => a - b);
 }
 function clampAlpha() {
+  const p = paramOf(measureSel.value);
+  // a different parameter (alpha -> beta, or the type-2 alpha) starts at its own default
+  if (lastParam && lastParam !== p) alpha = p.default;
+  lastParam = p;
   const s = stopsFor(measureSel.value);
-  if (!s.includes(alpha)) alpha = s.reduce((b, a) => (Math.abs(alphaPosition(a) - alphaPosition(alpha)) < Math.abs(alphaPosition(b) - alphaPosition(alpha)) ? a : b), s[0]);
+  if (!s.includes(alpha)) alpha = s.reduce((b, a) => (Math.abs(p.pos(a) - p.pos(alpha)) < Math.abs(p.pos(b) - p.pos(alpha)) ? a : b), s[0]);
 }
 
 function readHash() {
@@ -142,7 +146,7 @@ async function loadExamples() {
   const groups = new Map<string, HTMLOptGroupElement>();
   for (const e of examples) {
     if (!groups.has(e.group)) { const g = document.createElement('optgroup'); g.label = e.group; groups.set(e.group, g); exampleSel.appendChild(g); }
-    groups.get(e.group)!.appendChild(new Option(`${e.title} (${e.nTypes.toLocaleString()} ${e.types})`, e.id));
+    groups.get(e.group)!.appendChild(new Option(e.title, e.id));
   }
   const want = exampleSel.dataset.want;
   exampleSel.value = want && examples.some(e => e.id === want) ? want : 'pride-and-prejudice-2grams';
@@ -162,7 +166,10 @@ async function loadExample() {
 let found: number | null = null;
 function highlight(k: number) {
   fig.querySelectorAll('.hl').forEach(e => e.classList.remove('hl'));
-  fig.querySelectorAll('.hlbox').forEach(e => e.remove());
+  fig.querySelectorAll('.hlbox, .seldot, .label.added').forEach(e => e.remove());
+  // a type without a label on the map gets one while selected, and every selected type a dot at its exact place
+  const svg = fig.querySelector('svg'), pt = mapPoint?.(k);
+  if (svg && pt && !fig.querySelector(`.label[data-k="${k}"]`)) svg.insertAdjacentHTML('beforeend', mapLabel(state!.m.types[k], pt.x, pt.y, pt.side, k));
   for (const c of fig.querySelectorAll<SVGPolygonElement>('.cell')) {
     if ((' ' + c.dataset.members + ' ').includes(' ' + k + ' ')) { c.classList.add('hl'); c.parentNode!.appendChild(c); break; }
   }
@@ -175,6 +182,7 @@ function highlight(k: number) {
     e.parentNode!.appendChild(r); e.parentNode!.appendChild(e);
   });
   fig.querySelectorAll<SVGGElement>(`.row[data-k="${k}"]`).forEach(e => e.classList.add('hl'));
+  if (svg && pt) svg.insertAdjacentHTML('beforeend', `<circle class="seldot" cx="${pt.x.toFixed(2)}" cy="${pt.y.toFixed(2)}" r="3.5" fill="#000" stroke="#fff" stroke-width="1.2"/>`);
 }
 
 function describe(k: number, el?: Float64Array) {
@@ -244,10 +252,10 @@ function alphaFromPointer(g: SVGGElement, ev: PointerEvent) {
   const svg = g.ownerSVGElement!, pt = svg.createSVGPoint();
   pt.x = ev.clientX; pt.y = ev.clientY;
   const u = pt.matrixTransform(svg.getScreenCTM()!.inverse());
-  const w = +g.dataset.w!, tmax = +g.dataset.tmax!;
-  const t = Math.max(0, Math.min(1, (u.x - +g.dataset.x0!) / w)) * tmax;
-  const near = (a: number) => Math.abs(alphaPosition(a) - t);
-  const peak = peaksFor(measureSel.value).filter(a => (near(a) / tmax) * w < 12).sort((a, b) => near(a) - near(b))[0];
+  const w = +g.dataset.w!, p = paramOf(measureSel.value);
+  const t = Math.max(0, Math.min(1, (u.x - +g.dataset.x0!) / w));
+  const near = (a: number) => Math.abs(p.pos(a) - t);
+  const peak = peaksFor(measureSel.value).filter(a => near(a) * w < 12).sort((a, b) => near(a) - near(b))[0];
   const stops = stopsFor(measureSel.value);
   const next = peak ?? stops.reduce((b, a) => (near(a) < near(b) ? a : b), stops[0]);
   if (next !== alpha) { alpha = next; render(); }
