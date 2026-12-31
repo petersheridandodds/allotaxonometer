@@ -37127,7 +37127,14 @@ function allotaxonograph(m, settings) {
     `<g transform="translate(${WW / 2 - 1275 * LS},${hdr + H + 10 - listTop * LS}) scale(${LS})">`
   );
   if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, listTop, trunc, S.background === "split", listBottom));
-  else out.push(...infiniteNote(meas, alpha, m, 1275, listTop, listBottom));
+  else {
+    let yT = listTop, yB = listBottom;
+    if (!tall && marks.rightY !== void 0 && (marks.rightX ?? 0) > 1275 - 260) {
+      if (marks.rightY - 40 - listTop >= listBottom - (marks.rightY + 40)) yB = marks.rightY - 40;
+      else yT = marks.rightY + 40;
+    }
+    out.push(...infiniteNote(meas, alpha, m, 1275, yT, yB));
+  }
   if (tall) out.push("</g>");
   out.push("</svg>");
   return out.join("\n");
@@ -37648,7 +37655,7 @@ function burst(bx, by, size) {
 var top0Of = (Y) => Y(0, 0);
 function exclusiveMarks(style, which, m, d1, d2, axis, L, s, X, Y) {
   const under = [], over = [];
-  let leftY;
+  let leftY, rightY, rightX;
   const Z = axis.zeroD;
   if (style === "none" || Z === void 0) return { under, over };
   const cellOut = (Math.floor(Z / L) + 1) * L;
@@ -37690,9 +37697,13 @@ function exclusiveMarks(style, which, m, d1, d2, axis, L, s, X, Y) {
       over.push(tex(`\\textbf{types exclusive to }\\boldsymbol{\\Omega}_{\\boldsymbol{${side + 1}}}`, x1 + dir * 5, y + XMID * 18, { size: 18, anchor: side === 0 ? "end" : "start" }));
       over.push(...burst(x1 + dir * (5 + 180 + 22), y - 1, 30));
       if (side === 0) leftY = y;
+      else {
+        rightY = y;
+        rightX = x1 + 5 + 180 + 22 + 18;
+      }
     }
   }
-  return { under, over, leftY };
+  return { under, over, leftY, rightY, rightX };
 }
 function spreadTies(ranks, counts, seed) {
   const n = ranks.length, out = new Float64Array(n);

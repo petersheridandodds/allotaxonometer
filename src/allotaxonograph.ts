@@ -371,7 +371,15 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   if (tall) out.push('</g>', `<line x1="40" y1="${hdr + H + 4}" x2="${WW - 40}" y2="${hdr + H + 4}" stroke="${COLORS.faint}" stroke-width="1"/>`,
     `<g transform="translate(${WW / 2 - 1275 * LS},${hdr + H + 10 - listTop * LS}) scale(${LS})">`);
   if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, listTop, trunc, S.background === 'split', listBottom));
-  else out.push(...infiniteNote(meas, alpha, m, 1275, listTop, listBottom));
+  else {
+    // keep the note clear of the right-hand "types exclusive to Ω2" label where it reaches into the list's column
+    // (Peter 2026-12-31): use the larger free span above or below the label
+    let yT = listTop, yB = listBottom;
+    if (!tall && marks.rightY !== undefined && (marks.rightX ?? 0) > 1275 - 260) {
+      if (marks.rightY - 40 - listTop >= listBottom - (marks.rightY + 40)) yB = marks.rightY - 40; else yT = marks.rightY + 40;
+    }
+    out.push(...infiniteNote(meas, alpha, m, 1275, yT, yB));
+  }
   if (tall) out.push('</g>');
 
   out.push('</svg>');
@@ -863,9 +871,9 @@ const top0Of = (Y: (a: number, b: number) => number) => Y(0, 0);
 /** Marks for the lines of exclusive types (on the p = 0 lines) that make D infinite: a rounded patch under each line,
  *  a leader to "types exclusive to Ω1" (Ω2) and a small burst. Returns what goes under the cells and over them. */
 function exclusiveMarks(style: 'patch' | 'none', which: [boolean, boolean], m: Mixed, d1: Float64Array, d2: Float64Array, axis: AxisMap,
-  L: number, s: number, X: (a: number, b: number) => number, Y: (a: number, b: number) => number): { under: string[]; over: string[]; leftY?: number } {
+  L: number, s: number, X: (a: number, b: number) => number, Y: (a: number, b: number) => number): { under: string[]; over: string[]; leftY?: number; rightY?: number; rightX?: number } {
   const under: string[] = [], over: string[] = [];
-  let leftY: number | undefined;
+  let leftY: number | undefined, rightY: number | undefined, rightX: number | undefined;
   const Z = axis.zeroD;
   if (style === 'none' || Z === undefined) return { under, over };
   const cellOut = (Math.floor(Z / L) + 1) * L;          // outer edge of the cells on the zero line, in depth
@@ -907,10 +915,10 @@ function exclusiveMarks(style: 'patch' | 'none', which: [boolean, boolean], m: M
       over.push(tex(`\\textbf{types exclusive to }\\boldsymbol{\\Omega}_{\\boldsymbol{${side + 1}}}`, x1 + dir * 5, y + XMID * 18, { size: 18, anchor: side === 0 ? 'end' : 'start' }));
       // a little explosion at the outer end of the words (they are about 180 px wide at 18 pt)
       over.push(...burst(x1 + dir * (5 + 180 + 22), y - 1, 30));
-      if (side === 0) leftY = y;
+      if (side === 0) leftY = y; else { rightY = y; rightX = x1 + 5 + 180 + 22 + 18; }
     }
   }
-  return { under, over, leftY };
+  return { under, over, leftY, rightY, rightX };
 }
 
 /** Presentation ranks: each block of tied ranks among types present in the system is replaced by a random
