@@ -7,7 +7,7 @@ import { parseSystem } from '../src/io.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fig = $('fig'), tip = $('tip'), status = $('status');
-const measureSel = $<HTMLSelectElement>('measure'), exampleSel = $<HTMLSelectElement>('example'), bgSel = $<HTMLSelectElement>('background');
+const measureSel = $<HTMLSelectElement>('measure'), exampleSel = $<HTMLSelectElement>('example');
 
 // alpha stops: 0, 1/12, ..., 2 (the Matlab dial resolution), then 5/2, 3, 4, 5, 10, infinity;
 // the scale-equalizing peaks alpha_{*,k} of the current instrument are added to these.
@@ -57,12 +57,10 @@ function readHash() {
   const a = h.get('alpha');
   if (a !== null) alpha = a === 'inf' ? Infinity : +a;
   if (h.get('example')) exampleSel.dataset.want = h.get('example')!;
-  if (h.get('bg') === 'blue') bgSel.value = 'blue';
 }
 function writeHash() {
   const p = new URLSearchParams({ measure: measureSel.value, alpha: alpha === Infinity ? 'inf' : String(+alpha.toFixed(6)) });
   if (state && !state.names[0].startsWith('file:')) p.set('example', exampleSel.value);
-  if (bgSel.value === 'blue') p.set('bg', 'blue');
   try { history.replaceState(null, '', '#' + p.toString()); } catch { /* sandboxed frames */ }
 }
 
@@ -91,7 +89,7 @@ function render() {
     const t0 = performance.now();
     fig.innerHTML = allotaxonograph(state.m, {
       measure: meas.id, alpha: meas.tunable ? alpha : 1, spread: spreadFor(meas.id),
-      background: bgSel.value as 'split' | 'blue',
+      background: 'split',   // Peter 2026-12-30: grey | blue only, no choice
       system1Name: state.names[0].replace(/^file:/, ''), system2Name: state.names[1].replace(/^file:/, ''),
       typeName: state.typeName, typeNamePlural: state.typePlural,
     });
@@ -210,7 +208,6 @@ $('find').addEventListener('change', e => {
 });
 
 measureSel.addEventListener('change', render);
-bgSel.addEventListener('change', render);
 
 // the alpha scale at top left (and the variance plot) select alpha: click or drag along them.
 // Positions snap to the nearest stop, and to a scale-equalizing peak alpha_{*,k} within 12 px of it.
