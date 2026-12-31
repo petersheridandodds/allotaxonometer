@@ -2,13 +2,15 @@
 
 Allotaxonographs in JavaScript: the map-and-list comparison of two complex
 systems, for rank-turbulence divergence (RTD), probability-turbulence divergence
-(PTD), the generalized Jensen-Shannon divergence, and other probability-based
-measures that are sums over types (Hellinger, L1, squared Euclidean, triangular
-χ², Canberra). Every type is kept.
+(PTD), the Jensen β-divergence (the β-divergence symmetrized through the
+mixture, exactly Jensen-Shannon at β = 1), and other probability-based measures
+that are sums over types (JSD, Hellinger, L1, squared Euclidean, triangular χ²,
+Canberra, ...). Every type is kept. All text in the figure is typeset by
+MathJax (one font throughout, as in the papers).
 
 - **PDF and SVG from Node**: `bin/allotax.ts` (bundled as `dist/allotax.mjs`).
 - **Interactive page**: `docs/index.html`, with an alpha dial, instrument picker,
-  hover to list a cell's types, search, the top-50 spread plot with the current
+  hover to list a cell's types, search, the top-40 variance plot with the current
   alpha marked, and SVG/PDF export. Everything runs in the browser.
 
 ## Command line
@@ -25,14 +27,14 @@ PDF output prints the SVG with a local Chrome/Chromium (found automatically, or
 
 ## Interactive page
 
-`npm run build`, then serve `docs/` (for example `python3 -m http.server -d docs`).
+`npm run build`, then serve `docs/` (for example `npx serve docs`).
 Settings are kept in the URL, e.g. `#measure=ptd&alpha=0.75`.
 
 ## Adding a measure
 
 Add an entry to `MEASURES` in `src/measures.ts`: a per-type `term(x1, x2, alpha)`,
 plus optionally a closed-form contour `partner` (otherwise solved numerically)
-and the `formula` shown on the figure. Normalization (disjoint systems give 1),
+and its formula, as TeX, in `formulaTeX` in `src/allotaxonograph.ts`. Normalization (disjoint systems give 1),
 contours, the list and the spread plot follow automatically.
 
 ## Layout of the code
@@ -40,7 +42,8 @@ contours, the list and the spread plot follow automatically.
 - `src/core.ts`: combining two systems, RTD and PTD exactly as in the Matlab.
 - `src/measures.ts`: the measure registry.
 - `src/contours.ts`: closed-form contours for turbulence divergences.
-- `src/spread.ts`: spread (MAD) of the top-K types along their contour against alpha.
+- `src/spread.ts`: variance of the top-K types' positions along their contours against alpha.
+- `src/tex.ts`: TeX to SVG through MathJax, the same in Node and the browser.
 - `src/allotaxonograph.ts`: the figure, as standalone SVG.
 
 The original Matlab (gitlab.com/compstorylab/allotaxonometer,

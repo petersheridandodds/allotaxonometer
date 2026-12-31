@@ -83,12 +83,24 @@ export const MEASURES: Measure[] = [
     id: 'ptd', name: 'Probability-Turbulence Divergence', symbol: 'P', basis: 'probability', tunable: true, alphaRange: [0, Infinity],
     term: turbulenceTerm, partner: turbulencePartner, compute: ptd, formula: TURB_FORMULA,
   },  {
-    id: 'beta', name: 'Symmetric β-Divergence', symbol: 'β', basis: 'probability', tunable: true,
-    // beta = 2 alpha; finite for exclusive types only when beta > 1, i.e. alpha > 1/2 (open at 1/2)
-    alphaRange: [0.5 + 1e-9, 10],
-    term: (p, q, a) => { const b = 2 * a; return p === q ? 0 : ((p - q) * (Math.pow(p, b - 1) - Math.pow(q, b - 1))) / (b - 1); },
-    formula: a => `(v1 − v2)(v1^{2·${a}−1} − v2^{2·${a}−1})`,
-    note: 'β = 2α. Defined here only for α > 1/2: for β ≤ 1 an exclusive type contributes an infinite amount.',
+    id: 'beta', name: 'Jensen β-Divergence', symbol: 'β', basis: 'probability', tunable: true,
+    // The β-divergence symmetrized through the mixture m = (p+q)/2, as JSD symmetrizes KL:
+    //   [d_β(p‖m) + d_β(q‖m)] / 2 ∝ (p^β + q^β − 2 m^β) / (β(β−1)),
+    // which is exactly JSD at β = 1 and (p−q)²/4 at β = 2. β = 2α (effective PTD alpha β/2), so JSD sits at α = 1/2.
+    // Finite for exclusive types at every β > 0.
+    alphaRange: [0.01, 10],
+    term(p, q, a) {
+      if (p === q) return 0;
+      const b = 2 * a, m = 0.5 * (p + q);
+      if (Math.abs(b - 1) < 1e-6) {
+        const v = 0.5 * xlogy(p, p / m) + 0.5 * xlogy(q, q / m);
+        return v > 0 ? v : 0;
+      }
+      const v = (Math.pow(p, b) + Math.pow(q, b) - 2 * Math.pow(m, b)) / (2 * b * (b - 1));
+      return v > 0 ? v : 0;
+    },
+    formula: a => `(v1^{β} + v2^{β} − 2m^{β}) / (β(β−1)), β = 2·${a}, m = (v1+v2)/2`,
+    note: 'β = 2α. The β-divergence symmetrized through the mixture m, as JSD symmetrizes KL: β = 1 (α = 1/2) is exactly JSD, β = 2 (α = 1) is squared Euclidean.',
   },
   {
     id: 'canberra', ratioOnly: true, name: 'Canberra Distance', symbol: 'C', basis: 'probability', tunable: false, effectiveAlpha: 0,

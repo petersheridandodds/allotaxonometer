@@ -5,6 +5,7 @@
 import { type Mixed } from './core.ts';
 import { type Measure, type Result, measureById, compute, values, partnerOf, measureLabel, alphaPosition } from './measures.ts';
 import { type SpreadCurve, spreadCurve } from './spread.ts';
+import { tex, textTeX, prose } from './tex.ts';
 
 export interface Settings {
   measure: string;            // id from MEASURES: 'rtd', 'ptd', 'jsd', 'hellinger', ...
@@ -98,12 +99,12 @@ function alphaLabel(alpha: number): string {
 }
 function gcd(a: number, b: number): number { return b ? gcd(b, a % b) : Math.abs(a); }
 
-/** Superscript-aware text: '10^-2.5' -> 10 with raised exponent. */
-function mathText(s: string, size: number): string {
-  const m = s.match(/^(.*?)\^(.+)$/);
-  if (!m) return esc(s);
-  return `${esc(m[1])}<tspan dy="${-0.42 * size}" font-size="${0.72 * size}">${esc(m[2].replace('-', '−'))}</tspan>`;
-}
+/** Tick label as TeX: '10^-2.5' -> 10^{-2.5}. */
+const tickTeX = (s: string) => s.replace(/\^(.+)$/, '^{$1}');
+/** Alpha value as TeX: '1/2', '\\infty'. */
+const alphaTeX = (a: number) => (a === Infinity ? '\\infty' : alphaLabel(a));
+/** Numbers with thousands separators, as TeX. */
+const numTeX = (v: number) => commas(v).replace(/,/g, '{,}');
 
 // matplotlib magma, 9 anchors
 const MAGMA = ['#000004', '#1c1044', '#4f127b', '#812581', '#b5367a', '#e55064', '#fb8761', '#fec287', '#fcfdbf'];
@@ -238,7 +239,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
       const fill = `rgb(${grey},${grey},${grey})`;
       const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
       if (excl) out.push(triangle(px + side * 13, yc, side, fill));
-      out.push(`<text class="label" data-k="${k}" x="${(px + side * (excl ? 16 : 7)).toFixed(1)}" y="${(yc + 5).toFixed(1)}" font-size="15" text-anchor="${side < 0 ? 'end' : 'start'}" fill="${fill}">${esc(trunc(m.types[k]))}</text>`);
+      out.push(tex(textTeX(trunc(m.types[k])), px + side * (excl ? 16 : 7), yc + 5, { size: 15, anchor: side < 0 ? 'end' : 'start', color: fill, attrs: `class="label" data-k="${k}"`, plain: trunc(m.types[k]) }));
     }
   }
 
@@ -248,18 +249,21 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   for (const t of axis.ticks) {
     if (t.d > D) continue;
     // left lower edge: d2 = D, d1 = t.d ; right lower edge: d1 = D, d2 = t.d
-    out.push(`<text x="${X(t.d, D) - 10}" y="${Y(t.d, D) + 4}" font-size="14" text-anchor="end">${mathText(t.label, 14)}</text>`);
-    out.push(`<text x="${X(D, t.d) + 10}" y="${Y(D, t.d) + 4}" font-size="14" text-anchor="start">${mathText(t.label, 14)}</text>`);
+    out.push(tex(tickTeX(t.label), X(t.d, D) - 10, Y(t.d, D), { size: 14, anchor: 'end', valign: 'middle' }));
+    out.push(tex(tickTeX(t.label), X(D, t.d) + 10, Y(D, t.d), { size: 14, anchor: 'start', valign: 'middle' }));
   }
   const midL = [X(D * 0.62, D) - 62, Y(D * 0.62, D) + 62], midR = [X(D, D * 0.62) + 62, Y(D, D * 0.62) + 62];
-  out.push(`<text transform="translate(${midL[0]},${midL[1]}) rotate(45)" font-size="18" text-anchor="middle"><tspan x="0">${axisWord} <tspan font-style="italic">${axisSym}</tspan></tspan><tspan x="0" dy="22">for</tspan><tspan x="0" dy="22">${esc(S.system1Name)}</tspan></text>`);
-  out.push(`<text transform="translate(${midR[0]},${midR[1]}) rotate(-45)" font-size="18" text-anchor="middle"><tspan x="0">${axisWord} <tspan font-style="italic">${axisSym}</tspan></tspan><tspan x="0" dy="22">for</tspan><tspan x="0" dy="22">${esc(S.system2Name)}</tspan></text>`);
+  const axisTitle = (mid: number[], rot: number, name: string) => {
+    const lines = [`\\text{${axisWord} }${axisSym}`, '\\text{for}', textTeX(name)];
+    return `<g transform="translate(${mid[0]},${mid[1]}) rotate(${rot})">` + lines.map((l, i) => tex(l, 0, i * 22, { size: 18, anchor: 'middle' })).join('') + '</g>';
+  };
+  out.push(axisTitle(midL, 45, S.system1Name), axisTitle(midR, -45, S.system2Name));
 
   // titles
   // "Ω1: A  versus  Ω2: B", with "versus" centred over the top point of the diamond
-  out.push(`<text x="${cx}" y="${top0 - 14}" font-size="19" text-anchor="middle">versus</text>`);
-  out.push(`<text x="${cx - 40}" y="${top0 - 14}" font-size="19" text-anchor="end">Ω<tspan dy="5" font-size="13">1</tspan><tspan dy="-5">: ${esc(S.system1Name)}</tspan></text>`);
-  out.push(`<text x="${cx + 40}" y="${top0 - 14}" font-size="19" text-anchor="start">Ω<tspan dy="5" font-size="13">2</tspan><tspan dy="-5">: ${esc(S.system2Name)}</tspan></text>`);
+  out.push(tex('\\text{versus}', cx, top0 - 14, { size: 19, anchor: 'middle' }));
+  out.push(tex(`\\Omega_{1}\\text{: }${textTeX(S.system1Name)}`, cx - 40, top0 - 14, { size: 19, anchor: 'end' }));
+  out.push(tex(`\\Omega_{2}\\text{: }${textTeX(S.system2Name)}`, cx + 40, top0 - 14, { size: 19, anchor: 'start' }));
 
   // instrument, alpha dial, divergence
   out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30, spread ? spread.peaks : []));
@@ -373,17 +377,37 @@ function zeroCrossing(meas: Measure, T: number, a: number): number {
   return hi;
 }
 
-/** Render the formula markup: v1, v2 -> italic v with subscripts; ^{..} -> superscript. */
-function formulaSvg(src: string, v: string): string {
-  const sub = (t: string) => `<tspan font-size="11" dy="4">${t}</tspan><tspan dy="-4">\u200b</tspan>`;
-  const sup = (t: string) => `<tspan font-size="11" dy="-7">${esc(t)}</tspan><tspan dy="7">\u200b</tspan>`;
-  let out = '', i = 0;
-  while (i < src.length) {
-    if (src.startsWith('v1', i) || src.startsWith('v2', i)) { out += `<tspan font-style="italic">${v}</tspan>${sub('τ,' + src[i + 1])}`; i += 2; }
-    else if (src.startsWith('^{', i)) { let j = i + 2, depth = 1; while (j < src.length && depth) { if (src[j] === '{') depth++; if (src[j] === '}') depth--; j++; } out += sup(src.slice(i + 2, j - 1)); i = j; }
-    else { out += esc(src[i]); i++; }
+/** The per-type term as TeX lines (the first is the formula, any others define its symbols). */
+function formulaTeX(meas: Measure, alpha: number): string[] {
+  const rank = meas.basis === 'rank';
+  const v = (i: number) => (rank ? `r_{\\tau,${i}}^{-1}` : `p_{\\tau,${i}}`);
+  const vp = (i: number, e: string) => (rank ? `\\frac{1}{r_{\\tau,${i}}^{${e}}}` : `p_{\\tau,${i}}^{${e}}`);
+  const p1 = v(1), p2 = v(2);
+  const mDef = `m_{\\tau} = \\tfrac{1}{2}\\left(${p1} + ${p2}\\right)`;
+  switch (meas.id) {
+    case 'rtd': case 'ptd':
+      if (alpha === Infinity) return [`\\max\\left(${p1},\\, ${p2}\\right)`];
+      if (alpha === 0) return [`\\left|\\ln \\frac{${p1}}{${p2}}\\right|`];
+      return [`\\left|${vp(1, '\\alpha')} - ${vp(2, '\\alpha')}\\right|^{1/(\\alpha+1)}`];
+    case 'beta': return [`\\frac{${vp(1, '\\beta')} + ${vp(2, '\\beta')} - 2 m_{\\tau}^{\\beta}}{\\beta(\\beta-1)}`, `${mDef},\\ \\beta = 2\\alpha\\ (\\beta = 1\\text{: JSD})`];
+    case 'canberra': return [`\\frac{\\left|${p1} - ${p2}\\right|}{${p1} + ${p2}}`];
+    case 'wavehedges': return [`\\frac{\\left|${p1} - ${p2}\\right|}{\\max\\left(${p1},\\, ${p2}\\right)}`];
+    case 'clark': return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{\\left(${p1} + ${p2}\\right)^{2}}`];
+    case 'jsd': return [`${p1} \\ln \\frac{${p1}}{m_{\\tau}} + ${p2} \\ln \\frac{${p2}}{m_{\\tau}}`, mDef];
+    case 'hellinger': return [`\\left(\\sqrt{${p1}} - \\sqrt{${p2}}\\right)^{2}`];
+    case 'chi2': return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{${p1} + ${p2}}`];
+    case 'maxchi2': return [`\\frac{\\left(${p1} - ${p2}\\right)^{2}}{\\max\\left(${p1},\\, ${p2}\\right)}`];
+    case 'l1': return [`\\left|${p1} - ${p2}\\right|`];
+    case 'l2': return [`\\left(${p1} - ${p2}\\right)^{2}`];
+    case 'l3': return [`\\left|${p1} - ${p2}\\right|^{3}`];
+    case 'lorentzian': return [`\\ln\\left(1 + \\left|${p1} - ${p2}\\right|\\right)`];
   }
-  return out;
+  return [];
+}
+/** The measure's symbol as a TeX superscript on D. */
+function symbolTeX(sym: string): string {
+  const map: Record<string, string> = { 'β': '\\beta', 'χ²': '\\chi^{2}' };
+  return map[sym] ?? `\\mathrm{${sym}}`;
 }
 
 /** Positions on the alpha scale of figallotaxonometer9000.m: t = atan(alpha) / (pi/2), so 0 -> 0, 1 -> 1/2, infinity -> 1. */
@@ -391,15 +415,14 @@ const ALPHA_MARKS = [0, 1 / 4, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 5, Infinity];
 export const DIAL = { width: 300 };
 
 const PEAK_COLOR = '#2b67c6';
-/** 'α∗' for a single peak, 'α∗,k' when there are several (the paper's notation), as SVG tspans. */
-function starName(k: number, n: number, size: number): string {
-  return `α<tspan font-size="${size}" dy="${size * 0.35}">∗${n > 1 ? ',' + (k + 1) : ''}</tspan><tspan dy="${-size * 0.35}">\u200b</tspan>`;
-}
+/** '\alpha_{\ast}' for a single peak, '\alpha_{\ast,k}' when there are several (the paper's notation). */
+function starTeX(k: number, n: number): string { return `\\alpha_{\\ast${n > 1 ? ',' + (k + 1) : ''}}`; }
 
 function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, y: number, peaks: { alpha: number }[]): string[] {
   const o: string[] = [];
-  const a = alphaLabel(alpha);
-  o.push(`<text x="${x}" y="${y}" font-size="16" fill="${COLORS.grey}">Instrument: <tspan font-weight="bold">${esc(meas.name)}</tspan>${esc(measureLabel(meas, alphaLabel).slice(meas.name.length))}</text>`);
+  const g = COLORS.grey;
+  const suffix = measureLabel(meas, alphaLabel).slice(meas.name.length);
+  o.push(tex(`\\text{Instrument: }${prose(meas.name, true)}${prose(suffix)}`, x, y, { size: 16, color: g, plain: 'Instrument: ' + measureLabel(meas, alphaLabel) }));
   if (meas.tunable) {
     const top = meas.alphaRange?.[1] ?? Infinity, tMax = alphaPosition(top);
     const w = DIAL.width, yy = y + 52;
@@ -411,24 +434,23 @@ function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, 
     if (bot > 0) o.push(`<line x1="${x}" y1="${yy}" x2="${xp(bot)}" y2="${yy}" stroke="#bbb" stroke-width="0.8" stroke-dasharray="2 2"/>`);
     for (const v of ALPHA_MARKS.filter(v => v <= top)) {
       o.push(`<line x1="${xp(v)}" y1="${yy - 4}" x2="${xp(v)}" y2="${yy + 4}" stroke="#333" stroke-width="0.8"/>`);
-      o.push(`<text x="${xp(v)}" y="${yy + 20}" font-size="12" text-anchor="middle">${alphaLabel(v)}</text>`);
+      o.push(tex(alphaTeX(v), xp(v), yy + 19, { size: 12, anchor: 'middle' }));
     }
     peaks.forEach((pk, k) => {
       const px = xp(pk.alpha);
       o.push(`<path d="M ${px - 4.5} ${yy + 33} L ${px + 4.5} ${yy + 33} L ${px} ${yy + 26} Z" fill="${PEAK_COLOR}"/>`);
-      o.push(`<text x="${px}" y="${yy + 47}" font-size="12" text-anchor="middle" fill="${PEAK_COLOR}">${starName(k, peaks.length, 9)}</text>`);
+      o.push(tex(starTeX(k, peaks.length), px, yy + 46, { size: 12, anchor: 'middle', color: PEAK_COLOR }));
     });
     const ax = xp(Math.min(alpha, top));
     const at = peaks.findIndex(pk => Math.abs(pk.alpha - alpha) < 1e-9);
     o.push(`<path d="M ${ax - 6} ${yy - 14} L ${ax + 6} ${yy - 14} L ${ax} ${yy - 5} Z" fill="#000"/>`);
-    o.push(`<text x="${ax}" y="${yy - 19}" font-size="15" text-anchor="middle">α=${at >= 0 ? starName(at, peaks.length, 11) + '=' : ''}${a}</text>`);
+    o.push(tex(`\\alpha = ${at >= 0 ? starTeX(at, peaks.length) + ' = ' : ''}${alphaTeX(alpha)}`, ax, yy - 19, { size: 15, anchor: 'middle' }));
     o.push('</g>');
   }
-  const v = meas.basis === 'rank' ? 'r' : 'p';
-  const sym = meas.tunable ? `<tspan font-size="11" dy="-8">${esc(meas.symbol)}</tspan><tspan font-size="11" dy="13" dx="-7">${a}</tspan><tspan dy="-5">\u200b</tspan>`
-    : `<tspan font-size="11" dy="-8">${esc(meas.symbol)}</tspan><tspan dy="8">\u200b</tspan>`;
-  o.push(`<text x="${x}" y="${y + 120}" font-size="17" fill="${COLORS.grey}"><tspan font-style="italic">D</tspan>${sym}(Ω<tspan font-size="11" dy="4">1</tspan><tspan dy="-4"> ‖ Ω</tspan><tspan font-size="11" dy="4">2</tspan><tspan dy="-4">) = ${Dval.toFixed(3)}</tspan></text>`);
-  o.push(`<text x="${x}" y="${y + 150}" font-size="16" fill="${COLORS.grey}">∝ Σ<tspan font-size="10" dy="4">τ</tspan><tspan dy="-4"> </tspan>${formulaSvg(meas.formula(a), meas.basis === 'rank' ? 'r⁻¹' : 'p')}</text>`);
+  const sub = meas.tunable ? `_{${alphaTeX(alpha)}}` : '';
+  o.push(tex(`D^{${symbolTeX(meas.symbol)}}${sub}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right) = ${Dval.toFixed(3)}`, x, y + 122, { size: 17, color: g }));
+  formulaTeX(meas, alpha).forEach((line, i) =>
+    o.push(tex(i === 0 ? `\\displaystyle \\propto \\sum\\nolimits_{\\tau} ${line}` : line, x + (i === 0 ? 0 : 14), y + 162 + i * 32, { size: i === 0 ? 16 : 13, color: g })));
   return o;
 }
 
@@ -450,20 +472,20 @@ function spreadPlot(sp: SpreadCurve, alpha: number, top: number, x: number, y: n
   }
   for (const t of ALPHA_MARKS.filter(v => v <= top)) {
     o.push(`<line x1="${px(t)}" y1="${y + h}" x2="${px(t)}" y2="${y + h + 4}" stroke="#333" stroke-width="0.7"/>`);
-    o.push(`<text x="${px(t)}" y="${y + h + 16}" font-size="11" text-anchor="middle">${alphaLabel(t)}</text>`);
+    o.push(tex(alphaTeX(t), px(t), y + h + 15, { size: 11, anchor: 'middle' }));
   }
-  for (const t of [0, yMax / 2, yMax]) o.push(`<text x="${x - 4}" y="${py(t) + 4}" font-size="10" text-anchor="end">${+t.toPrecision(2)}</text>`);
+  for (const t of [0, yMax / 2, yMax]) o.push(tex(String(+t.toPrecision(2)), x - 4, py(t), { size: 10, anchor: 'end', valign: 'middle' }));
   sp.peaks.forEach((pk, k) => {
     o.push(`<circle cx="${px(pk.alpha)}" cy="${py(pk.variance)}" r="3" fill="${PEAK_COLOR}"/>`);
-    o.push(`<text x="${px(pk.alpha) + 5}" y="${py(pk.variance) - 5}" font-size="12" fill="${PEAK_COLOR}">${starName(k, sp.peaks.length, 9)}</text>`);
+    o.push(tex(starTeX(k, sp.peaks.length), px(pk.alpha) + 5, py(pk.variance) - 5, { size: 12, color: PEAK_COLOR }));
   });
   const cur = alpha === Infinity ? sp.varianceInfinity : interp(sp.alphas, sp.variance, alpha);
   if (alpha <= top) {
     o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="#000" stroke-width="0.8" stroke-opacity="0.6"/>`);
     if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="4" fill="#000"/>`);
   }
-  o.push(`<text x="${x + w / 2}" y="${y - 9}" font-size="16" text-anchor="middle" fill="${COLORS.grey}">Variance of top-${sp.K} positions along contours</text>`);
-  o.push(`<text x="${x + w / 2}" y="${y + h + 32}" font-size="13" text-anchor="middle">α</text>`);
+  o.push(tex(`\\text{Variance of top-${sp.K} positions along contours}`, x + w / 2, y - 9, { size: 16, anchor: 'middle', color: COLORS.grey }));
+  o.push(tex('\\alpha', x + w / 2, y + h + 32, { size: 13, anchor: 'middle' }));
   o.push('</g>');
   return o;
 }
@@ -488,9 +510,9 @@ function countLegend(x: number, y: number, maxLog: number): string[] {
   }
   for (let k = 0; k <= maxLog; k++) {
     const yy = y + (k / maxLog) * h;
-    o.push(`<text x="${x + w + 8}" y="${yy + 5}" font-size="14">${commas(Math.pow(10, k))}</text>`);
+    o.push(tex(numTeX(Math.pow(10, k)), x + w + 8, yy, { size: 14, valign: 'middle' }));
   }
-  o.push(`<text x="${x}" y="${y + h + 28}" font-size="14">Counts per cell</text>`);
+  o.push(tex('\\text{Counts per cell}', x, y + h + 28, { size: 14 }));
   return o;
 }
 
@@ -505,15 +527,15 @@ function balances(m: Mixed, x: number, y: number, typePlural: string): string[] 
     [`all ${typePlural}`, N1 / N, N2 / N],
     [`exclusive ${typePlural}`, N1 ? e1 / N1 : 0, N2 ? e2 / N2 : 0],
   ];
-  const o: string[] = [`<text x="${x}" y="${y - 12}" font-size="13" fill="${COLORS.midGrey}" text-anchor="middle">Balances:</text>`];
+  const o: string[] = [tex('\\text{Balances:}', x, y - 12, { size: 13, anchor: 'middle', color: COLORS.midGrey })];
   const half = 60;
   rows.forEach(([lab, a, b], i) => {
     const yy = y + i * 22;
     o.push(`<rect x="${x - a * half}" y="${yy - 13}" width="${a * half}" height="17" fill="${COLORS.sys1}"/>`);
     o.push(`<rect x="${x}" y="${yy - 13}" width="${b * half}" height="17" fill="${COLORS.sys2}"/>`);
-    o.push(`<text x="${x - half - 4}" y="${yy}" font-size="13" text-anchor="end" fill="${COLORS.midGrey}">${(100 * a).toFixed(1)}%</text>`);
-    o.push(`<text x="${x}" y="${yy}" font-size="13" text-anchor="middle" fill="${COLORS.midGrey}">${esc(lab)}</text>`);
-    o.push(`<text x="${x + half + 4}" y="${yy}" font-size="13" fill="${COLORS.midGrey}">${(100 * b).toFixed(1)}%</text>`);
+    o.push(tex(`${(100 * a).toFixed(1)}\\%`, x - half - 4, yy, { size: 13, anchor: 'end', color: COLORS.midGrey }));
+    o.push(tex(textTeX(lab), x, yy, { size: 13, anchor: 'middle', color: COLORS.midGrey }));
+    o.push(tex(`${(100 * b).toFixed(1)}\\%`, x + half + 4, yy, { size: 13, color: COLORS.midGrey }));
   });
   return o;
 }
@@ -533,12 +555,12 @@ function contributionList(m: Mixed, div: Result, x1: ArrayLike<number>, x2: Arra
   const ext = Math.ceil((R * 1.02) / step) * step;
   const halfW = 250, scale = halfW / (ext * unit);
   const rowH = 19.5, yTop = y0 + 70;
-  o.push(`<text x="${axisX}" y="${y0 + 10}" font-size="19" text-anchor="middle">Divergence contribution <tspan font-style="italic">δD</tspan>${e === 0 ? ' (%)' : ` (×10<tspan dy="-7" font-size="12">${e < 0 ? '−' : ''}${Math.abs(e)}</tspan><tspan dy="7">%)</tspan>`}</text>`);
+  o.push(tex(`\\text{Divergence contribution }\\delta D\\ ${e === 0 ? '(\\%)' : `(\\times 10^{${e}}\\,\\%)`}`, axisX, y0 + 10, { size: 19, anchor: 'middle' }));
   o.push(`<line x1="${axisX - halfW}" y1="${y0 + 46}" x2="${axisX + halfW}" y2="${y0 + 46}" stroke="#000" stroke-width="0.8"/>`);
   for (let t = -ext; t <= ext + 1e-9; t += step) {
     const xx = axisX + t * unit * scale;
     o.push(`<line x1="${xx}" y1="${y0 + 46}" x2="${xx}" y2="${y0 + 51}" stroke="#000" stroke-width="0.8"/>`);
-    o.push(`<text x="${xx}" y="${y0 + 40}" font-size="13" text-anchor="middle">${+Math.abs(t).toFixed(1)}</text>`);
+    o.push(tex(String(+Math.abs(t).toFixed(1)), xx, y0 + 40, { size: 13, anchor: 'middle' }));
   }
   const r = (v: number) => (Number.isInteger(v) ? v.toLocaleString('en-US') : v.toLocaleString('en-US', { maximumFractionDigits: 1 }));
   rows.forEach((k, i) => {
@@ -546,19 +568,19 @@ function contributionList(m: Mixed, div: Result, x1: ArrayLike<number>, x2: Arra
     const w = pct(div.elements[k]) * scale;
     const left = x1[k] > x2[k];
     const excl = !m.presence[left ? 1 : 0][k];
-    const name = esc(trunc(m.types[k]));
-    const pair = `${r(m.ranks[0][k])}⇌${r(m.ranks[1][k])}`;
+    const name = textTeX(trunc(m.types[k]));
+    const pair = `${r(m.ranks[0][k]).replace(/,/g, '{,}')} \\rightleftharpoons ${r(m.ranks[1][k]).replace(/,/g, '{,}')}`;
     o.push(`<g class="row" data-k="${k}">`);
     o.push(`<rect class="hit" x="${axisX - 252}" y="${y - 16}" width="504" height="${rowH + 1}" fill="transparent"/>`);
     o.push(`<rect x="${left ? axisX - w : axisX}" y="${y - 14}" width="${w}" height="17" fill="${split && left ? COLORS.sys1 : COLORS.bar}"/>`);
     if (left) {
       if (excl) o.push(triangle(axisX - 11, y - 5, -1, '#000'));
-      o.push(`<text x="${axisX - (excl ? 14 : 3)}" y="${y}" font-size="15" text-anchor="end">${name}</text>`);
-      o.push(`<text x="${axisX + 3}" y="${y}" font-size="15" fill="${COLORS.grey}">${pair}</text>`);
+      o.push(tex(name, axisX - (excl ? 14 : 3), y, { size: 15, anchor: 'end', plain: trunc(m.types[k]) }));
+      o.push(tex(pair, axisX + 3, y, { size: 15, color: COLORS.grey }));
     } else {
       if (excl) o.push(triangle(axisX + 11, y - 5, 1, '#000'));
-      o.push(`<text x="${axisX + (excl ? 14 : 3)}" y="${y}" font-size="15">${name}</text>`);
-      o.push(`<text x="${axisX - 3}" y="${y}" font-size="15" text-anchor="end" fill="${COLORS.grey}">${pair}</text>`);
+      o.push(tex(name, axisX + (excl ? 14 : 3), y, { size: 15, plain: trunc(m.types[k]) }));
+      o.push(tex(pair, axisX - 3, y, { size: 15, anchor: 'end', color: COLORS.grey }));
     }
     o.push('</g>');
   });

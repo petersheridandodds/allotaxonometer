@@ -5,7 +5,7 @@
 //
 // Inputs: one type per line, "type<TAB or comma>count" (a header line is skipped).
 // Options:
-//   --measure <id>      rtd | ptd | jsd | hellinger | l1 | l2 | chi2 | canberra   (default ptd)
+//   --measure <id>      an id from the list below            (default ptd)
 //   --alpha <a>         e.g. 1/3, 0.75, inf, star (= alpha_{*,1}), star2, ...   (default 1/3)
 //   --sweep             flipbook: one page per alpha in 0, 1/12, ..., 2, 3, 5, inf (PDF only)
 //   --names "A|B"       system names                 (default: file names)
@@ -61,10 +61,12 @@ export function svgsToPdf(svgs: string[], out: string, chrome: string) {
   rmSync(dir, { recursive: true, force: true });
 }
 
+const USAGE = "allotax: allotaxonographs from the command line.\n\n  allotax <system1> <system2> [options]\n\nInputs: one type per line, \"type<TAB or comma>count\" (a header line is skipped).\nOptions:\n  --measure <id>      an id from the list below            (default ptd)\n  --alpha <a>         e.g. 1/3, 0.75, inf, star (= alpha_{*,1}), star2, ...   (default 1/3)\n  --sweep             flipbook: one page per alpha in 0, 1/12, ..., 2, 3, 5, inf (PDF only)\n  --names \"A|B\"       system names                 (default: file names)\n  --type <word>       type name, e.g. word         (default type)\n  -o, --out <file>    .svg or .pdf                 (default allotaxonograph.pdf)\n  --chrome <path>     browser used to print PDFs   (default: found automatically)";
+
 function main() {
   const { pos, opt } = parseArgs(process.argv.slice(2));
   if (opt.help || pos.length !== 2) {
-    console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n'));
+    console.log(USAGE);
     console.log('Measures: ' + MEASURES.map(m => `${m.id} (${m.name})`).join(', '));
     process.exit(pos.length === 2 ? 0 : 1);
   }
