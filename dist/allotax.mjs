@@ -35425,21 +35425,18 @@ import { execFileSync } from "node:child_process";
 
 // src/core.ts
 function tiedRankDesc(x) {
-  const n = x.length, idx = Array.from({ length: n }, (_, i) => i);
-  idx.sort((a, b) => x[b] - x[a]);
-  const r = new Float64Array(n);
+  const n = x.length, v = Float64Array.from(x).sort().reverse(), avg = /* @__PURE__ */ new Map();
   for (let i = 0; i < n; ) {
     let j = i;
-    while (j + 1 < n && x[idx[j + 1]] === x[idx[i]]) j++;
-    const avg = (i + j) / 2 + 1;
-    for (let k = i; k <= j; k++) r[idx[k]] = avg;
+    while (j + 1 < n && v[j + 1] === v[i]) j++;
+    avg.set(v[i], (i + j) / 2 + 1);
     i = j + 1;
   }
-  return r;
+  return Float64Array.from(x, (y) => avg.get(y));
 }
 function combine(s1, s2) {
   const index = /* @__PURE__ */ new Map(), types = [];
-  for (const t of [...s1.types, ...s2.types]) if (!index.has(t)) {
+  for (const s of [s1, s2]) for (const t of s.types) if (!index.has(t)) {
     index.set(t, types.length);
     types.push(t);
   }
@@ -35471,7 +35468,10 @@ var finish = (el, norm, weights = el) => {
     el[i] /= norm;
     D += el[i];
   }
-  return { D, elements: el, normalization: norm, order: orderDesc(weights) };
+  let order;
+  return { D, elements: el, normalization: norm, get order() {
+    return order ??= orderDesc(weights);
+  } };
 };
 function rtd(m, alpha) {
   if (alpha < 0) throw new Error("alpha must be >= 0");
@@ -35680,22 +35680,66 @@ function computeGeneric(meas, m, alpha) {
 function compute(meas, m, alpha) {
   if (!meas.compute) return computeGeneric(meas, m, alpha);
   const r = meas.compute(m, alpha);
-  return { ...r, order: rankTypes(m, r.elements) };
+  return { D: r.D, elements: r.elements, normalization: r.normalization, order: rankTypes(m, r.elements) };
 }
-function rankTypes(m, el, infinite) {
-  const N = el.length, [x1, x2] = values(m, "probability");
-  const r = Float64Array.from({ length: N }, (_, i) => infinite?.[i] ? Infinity : el[i] ? +el[i].toPrecision(12) : 0);
-  const lr = Float64Array.from(x1, (v, i) => v > 0 && x2[i] > 0 ? +Math.abs(Math.log(v / x2[i])).toPrecision(12) : Infinity);
-  const big = Float64Array.from(x1, (v, i) => +Math.max(v, x2[i]).toPrecision(12));
-  const key = Uint32Array.from(m.types, (t) => {
+function rankTypes(m, el, infinite, K = 1e3) {
+  const N = el.length, p1 = m.probs[0], p2 = m.probs[1];
+  const r = (i) => infinite?.[i] ? Infinity : el[i] ? +el[i].toPrecision(12) : 0;
+  const lr = (i) => p1[i] > 0 && p2[i] > 0 ? +Math.abs(Math.log(p1[i] / p2[i])).toPrecision(12) : Infinity;
+  const big = (i) => +Math.max(p1[i], p2[i]).toPrecision(12);
+  const key = (i) => {
+    const t = m.types[i];
     let h = 2166136261;
-    for (let i = 0; i < t.length; i++) {
-      h ^= t.charCodeAt(i);
+    for (let j = 0; j < t.length; j++) {
+      h ^= t.charCodeAt(j);
       h = Math.imul(h, 16777619);
     }
     return h >>> 0;
-  });
-  return Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => r[b] - r[a] || (r[a] === r[b] && r[a] !== Infinity ? lr[b] - lr[a] : 0) || big[b] - big[a] || key[a] - key[b]);
+  };
+  const before = (a, b) => {
+    const ra = r(a), rb = r(b);
+    if (ra !== rb) return ra - rb;
+    if (ra !== Infinity) {
+      const d = lr(a) - lr(b);
+      if (d) return d;
+    }
+    return big(a) - big(b) || key(b) - key(a);
+  };
+  const k = Math.min(K, N), heap = new Uint32Array(k);
+  let n = 0;
+  const down = (i) => {
+    for (; ; ) {
+      const l = 2 * i + 1, rr = l + 1;
+      let w = i;
+      if (l < n && before(heap[w], heap[l]) > 0) w = l;
+      if (rr < n && before(heap[w], heap[rr]) > 0) w = rr;
+      if (w === i) return;
+      [heap[i], heap[w]] = [heap[w], heap[i]];
+      i = w;
+    }
+  };
+  const up = (i) => {
+    while (i > 0) {
+      const pa = i - 1 >> 1;
+      if (before(heap[pa], heap[i]) <= 0) return;
+      [heap[i], heap[pa]] = [heap[pa], heap[i]];
+      i = pa;
+    }
+  };
+  for (let i = 0; i < N; i++) {
+    if (n < k) {
+      heap[n++] = i;
+      up(n - 1);
+    } else {
+      const w = heap[0];
+      if (!infinite?.[i] && (infinite?.[w] || el[i] < el[w] * (1 - 1e-10))) continue;
+      if (before(i, w) > 0) {
+        heap[0] = i;
+        down(0);
+      }
+    }
+  }
+  return heap.slice(0, n).sort((a, b) => before(b, a));
 }
 function values(m, basis) {
   if (basis === "rank") return [m.ranks[0].map((r) => 1 / r), m.ranks[1].map((r) => 1 / r)];
@@ -36878,7 +36922,11 @@ var shade = (h, f) => "#" + hex(h).map((v) => Math.round(v * f).toString(16).pad
 var hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 var cellColor = (count, maxLog = 5) => magma(1 - 0.92 * Math.min(1, Math.log10(count) / maxLog));
 var meas0 = (id) => measureById(id);
+var cellMembers = null;
+var cellOf = null;
 var mapPoint = null;
+var TIE_CACHE = /* @__PURE__ */ new WeakMap();
+var POS_CACHE = /* @__PURE__ */ new WeakMap();
 function allotaxonograph(m, settings) {
   const S = {
     typeName: "type",
@@ -36918,7 +36966,18 @@ function allotaxonograph(m, settings) {
   const totals = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
   const spread = S.spread === false || !meas.tunable ? null : S.spread ?? spreadCurve(meas, x1, x2, totals, S.spreadK ?? 40);
   const [px1, px2] = meas.basis === "rank" && S.randomizeTies ? [0, 1].map((i) => spreadTies(m.ranks[i], m.counts[i], S.seed + i)) : [x1, x2];
-  const d1 = Float64Array.from(px1, (v) => axis.depth(v)), d2 = Float64Array.from(px2, (v) => axis.depth(v));
+  const posKey = [meas.basis, axis.maxD, axis.zeroD, S.randomizeTies && meas.basis === "rank" ? S.seed : ""].join("|");
+  let pos = POS_CACHE.get(m);
+  if (!pos || pos.key !== posKey) {
+    const depth = (v) => {
+      const o = new Float64Array(v.length);
+      for (let i = 0; i < v.length; i++) o[i] = axis.depth(v[i]);
+      return o;
+    };
+    pos = { key: posKey, d1: depth(px1), d2: depth(px2) };
+    POS_CACHE.set(m, pos);
+  }
+  const { d1, d2 } = pos;
   const W = 1560, H = 1e3;
   const mapW = 840;
   const s = mapW / (SQRT2 * axis.maxD);
@@ -36956,14 +37015,26 @@ function allotaxonograph(m, settings) {
   out.push(`<line x1="${X(0, 0)}" y1="${Y(0, 0)}" x2="${X(cEnd, cEnd)}" y2="${Y(cEnd, cEnd)}" stroke="${COLORS.axis}" stroke-width="0.6"/>`);
   const L = S.cellLength;
   const cells = /* @__PURE__ */ new Map();
+  const cellKey = new Int32Array(N);
   for (let k = 0; k < N; k++) {
-    const i = Math.floor(d1[k] / L), j = Math.floor(d2[k] / L), key = i + "," + j;
+    const i = Math.floor(d1[k] / L), j = Math.floor(d2[k] / L), key = i * 65536 + j;
+    cellKey[k] = key;
     const c = cells.get(key);
-    if (c) {
-      c.n++;
-      c.members.push(k);
-    } else cells.set(key, { i, j, n: 1, members: [k] });
+    if (c) c.n++;
+    else cells.set(key, { i, j, n: 1 });
   }
+  const memo = /* @__PURE__ */ new Map();
+  cellMembers = (key) => {
+    let out2 = memo.get(key);
+    if (!out2) {
+      const [i, j] = key.split(",").map(Number), want = i * 65536 + j;
+      out2 = [];
+      for (let k = 0; k < N; k++) if (cellKey[k] === want) out2.push(k);
+      memo.set(key, out2);
+    }
+    return out2;
+  };
+  cellOf = (k) => Math.floor(cellKey[k] / 65536) + "," + cellKey[k] % 65536;
   const markStyle = Number.isFinite(div.D) ? "none" : "patch";
   const marks = exclusiveMarks(markStyle, infiniteFor(meas, alpha), m, d1, d2, axis, S.cellLength, s, X, Y);
   out.push(...marks.under);
@@ -36972,7 +37043,7 @@ function allotaxonograph(m, settings) {
   const maxLog = Math.max(5, Math.ceil(Math.log10(maxCount)));
   for (const c of [...cells.values()].sort((a, b) => a.n - b.n)) {
     const a = c.i * L, b = c.j * L;
-    out.push(`<polygon class="cell" data-members="${c.members.join(" ")}" points="${P(a, b)} ${P(a + L, b)} ${P(a + L, b + L)} ${P(a, b + L)}" fill="${cellColor(c.n, maxLog)}" stroke="${shade(cellColor(c.n, maxLog), 0.7)}" stroke-width="0.6"/>`);
+    out.push(`<polygon class="cell" data-cell="${c.i},${c.j}" points="${P(a, b)} ${P(a + L, b)} ${P(a + L, b + L)} ${P(a, b + L)}" fill="${cellColor(c.n, maxLog)}" stroke="${shade(cellColor(c.n, maxLog), 0.7)}" stroke-width="0.6"/>`);
   }
   out.push(`<polygon points="${outline}" fill="none" stroke="${COLORS.outline}" stroke-width="0.8"/>`);
   out.push(...marks.over);
@@ -36980,14 +37051,18 @@ function allotaxonograph(m, settings) {
   const yrot = (k) => (d1[k] + d2[k]) / SQRT2;
   const maxEl = arrMax(el);
   const bins = /* @__PURE__ */ new Map();
-  const tie = Float64Array.from(m.types, (t) => {
-    let h = 2166136261;
-    for (let i = 0; i < t.length; i++) {
-      h ^= t.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return h >>> 0;
-  });
+  let tie = TIE_CACHE.get(m);
+  if (!tie) {
+    tie = Float64Array.from(m.types, (t) => {
+      let h = 2166136261;
+      for (let i = 0; i < t.length; i++) {
+        h ^= t.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    });
+    TIE_CACHE.set(m, tie);
+  }
   const [infL, infR] = Number.isFinite(div.D) ? [false, false] : infiniteFor(meas, alpha);
   const isInf = (k) => infL && !m.presence[1][k] || infR && !m.presence[0][k];
   const score = (k) => isInf(k) ? Infinity : el[k];

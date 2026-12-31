@@ -1,6 +1,6 @@
 // Interactive allotaxonometer: same renderer as the CLI, driven by controls.
 import { combine, type Mixed, type System } from '../src/core.ts';
-import { allotaxonograph, mapPoint, mapLabel } from '../src/allotaxonograph.ts';
+import { allotaxonograph, mapPoint, mapLabel, cellMembers, cellOf } from '../src/allotaxonograph.ts';
 import { MEASURES, measureById, values, compute, measureLabel, infiniteFor, type Param, type Measure } from '../src/measures.ts';
 import { spreadCurve, type SpreadCurve } from '../src/spread.ts';
 import { parseSystem } from '../src/io.ts';
@@ -18,6 +18,8 @@ const fmtAlpha = (a: number) => {
   const g = gcd(n, 12);
   return n === 0 ? '0' : 12 / g === 1 ? String(n / g) : `${n / g}/${12 / g}`;
 };
+/** Long names shortened as on the map (20 characters: the start, ..., the last 3); the full name shows on hover. */
+const abbrev = (w: string, n = 20) => (w.length > n ? w.slice(0, n - 6) + '...' + w.slice(-3) : w);
 function gcd(a: number, b: number): number { return b ? gcd(b, a % b) : Math.abs(a); }
 
 interface Example { id: string; group: string; title: string; systems: [string, string]; type: string; types: string; nTypes: number; spread: Record<string, any> }
@@ -208,10 +210,9 @@ function highlight(k: number) {
   fig.querySelectorAll('.hlbox, .seldot, .label.added').forEach(e => e.remove());
   // a type without a label on the map gets one while selected, and every selected type a dot at its exact place
   const svg = fig.querySelector('svg'), pt = mapPoint?.(k);
-  if (svg && pt && !fig.querySelector(`.label[data-k="${k}"]`)) svg.insertAdjacentHTML('beforeend', mapLabel(state!.m.types[k], pt.x, pt.y, pt.side, k));
-  for (const c of fig.querySelectorAll<SVGPolygonElement>('.cell')) {
-    if ((' ' + c.dataset.members + ' ').includes(' ' + k + ' ')) { c.classList.add('hl'); c.parentNode!.appendChild(c); break; }
-  }
+  if (svg && pt && !fig.querySelector(`.label[data-k="${k}"]`)) svg.insertAdjacentHTML('beforeend', mapLabel(abbrev(state!.m.types[k]), pt.x, pt.y, pt.side, k));
+  const c = cellOf ? fig.querySelector<SVGPolygonElement>(`.cell[data-cell="${cellOf(k)}"]`) : null;
+  if (c) { c.classList.add('hl'); c.parentNode!.appendChild(c); }
   fig.querySelectorAll<SVGTextElement>(`.label[data-k="${k}"]`).forEach(e => {
     e.classList.add('hl');
     const b = e.getBBox();
@@ -227,7 +228,7 @@ function highlight(k: number) {
 function describe(k: number, el?: Float64Array) {
   const m = state!.m;
   const r = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
-  return `<tr><td class="name">${escapeHtml(m.types[k])}</td><td class="num">${r(m.counts[0][k])}</td><td class="lr">⇔</td><td class="num l">${r(m.counts[1][k])}</td><td class="num sep">${r(m.ranks[0][k])}</td><td class="lr">⇔</td><td class="num l">${r(m.ranks[1][k])}</td>${el ? `<td class="num sep">${(100 * el[k]).toPrecision(2)}%</td>` : ''}</tr>`;
+  return `<tr><td class="name" title="${escapeHtml(m.types[k])}">${escapeHtml(abbrev(m.types[k]))}</td><td class="num">${r(m.counts[0][k])}</td><td class="lr">⇔</td><td class="num l">${r(m.counts[1][k])}</td><td class="num sep">${r(m.ranks[0][k])}</td><td class="lr">⇔</td><td class="num l">${r(m.ranks[1][k])}</td>${el ? `<td class="num sep">${(100 * el[k]).toPrecision(2)}%</td>` : ''}</tr>`;
 }
 const TABLE_HEAD = (typeName: string, el: boolean) =>
   `<thead><tr><th class="name">${typeName}</th><th colspan="3">counts</th><th colspan="3" class="sep">ranks</th>${el ? '<th class="sep">contribution</th>' : ''}</tr></thead>`;
@@ -248,7 +249,7 @@ function elements() {
 fig.addEventListener('mousemove', ev => {
   const t = ev.target as Element;
   if (t.classList.contains('cell') && !dragging) {
-    const ks = (t as SVGElement).dataset.members!.split(' ').map(Number);
+    const ks = cellMembers?.((t as SVGElement).dataset.cell!) ?? [];
     const el = elements(), tie = state!.tie;
     // largest contributions first; equal contributions (tied ranks or counts) in a fixed random order
     ks.sort((a, b) => el[b] - el[a] || tie[a] - tie[b]);

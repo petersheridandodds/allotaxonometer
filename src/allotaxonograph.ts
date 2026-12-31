@@ -149,10 +149,17 @@ const cellColor = (count: number, maxLog = 5) => magma(1 - 0.92 * Math.min(1, Ma
 const meas0 = (id: string) => measureById(id);
 
 /** After a render: where type k sits on the map, and a label for it in the map's style (for selections in the web page). */
+/** After a render: the types in a cell (by its data-cell key), and the cell key of type k. Kept here, not in the SVG:
+ *  listing every type in the markup made Twitter's figure 15 MB. */
+export let cellMembers: ((key: string) => number[]) | null = null;
+export let cellOf: ((k: number) => string) | null = null;
 export let mapPoint: ((k: number) => { x: number; y: number; side: number }) | null = null;
 export function mapLabel(name: string, x: number, y: number, side: number, k: number): string {
   return tex(textTeX(name), x + side * 7, y + 5, { size: 15, anchor: side < 0 ? 'end' : 'start', color: COLORS.ink, attrs: `class="label hl added" data-k="${k}"`, plain: name });
 }
+
+const TIE_CACHE = new WeakMap<Mixed, Float64Array>();
+const POS_CACHE = new WeakMap<Mixed, { key: string; d1: Float64Array; d2: Float64Array }>();
 
 export function allotaxonograph(m: Mixed, settings: Settings): string {
   const S = {
@@ -184,7 +191,15 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   const spread = S.spread === false || !meas.tunable ? null : S.spread ?? spreadCurve(meas, x1, x2, totals, S.spreadK ?? 40);
   // map positions; for ranks, tied types are spread at random over their tie range (presentation only)
   const [px1, px2] = meas.basis === 'rank' && S.randomizeTies ? [0, 1].map(i => spreadTies(m.ranks[i], m.counts[i], S.seed + i)) : [x1, x2];
-  const d1 = Float64Array.from(px1, v => axis.depth(v)), d2 = Float64Array.from(px2, v => axis.depth(v));
+  // depths do not change with α: keep them per data set and axis (they took most of a redraw for millions of types)
+  const posKey = [meas.basis, axis.maxD, axis.zeroD, S.randomizeTies && meas.basis === 'rank' ? S.seed : ''].join('|');
+  let pos = POS_CACHE.get(m);
+  if (!pos || pos.key !== posKey) {
+    const depth = (v: ArrayLike<number>) => { const o = new Float64Array(v.length); for (let i = 0; i < v.length; i++) o[i] = axis.depth(v[i]); return o; };
+    pos = { key: posKey, d1: depth(px1), d2: depth(px2) };
+    POS_CACHE.set(m, pos);
+  }
+  const { d1, d2 } = pos;
 
   // ------------------------------------------------ geometry
   const W = 1560, H = 1000;
@@ -236,11 +251,21 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
 
   // ------------------------------------------------ histogram cells (squares in log space, drawn as diamonds)
   const L = S.cellLength;
-  const cells = new Map<string, { i: number; j: number; n: number; members: number[] }>();
+  // counts only (numeric keys, no per-type lists: millions of types made this slow); members are found on demand
+  const cells = new Map<number, { i: number; j: number; n: number }>();
+  const cellKey = new Int32Array(N);
   for (let k = 0; k < N; k++) {
-    const i = Math.floor(d1[k] / L), j = Math.floor(d2[k] / L), key = i + ',' + j;
-    const c = cells.get(key); if (c) { c.n++; c.members.push(k); } else cells.set(key, { i, j, n: 1, members: [k] });
+    const i = Math.floor(d1[k] / L), j = Math.floor(d2[k] / L), key = i * 65536 + j;
+    cellKey[k] = key;
+    const c = cells.get(key); if (c) c.n++; else cells.set(key, { i, j, n: 1 });
   }
+  const memo = new Map<string, number[]>();
+  cellMembers = key => {
+    let out = memo.get(key);
+    if (!out) { const [i, j] = key.split(',').map(Number), want = i * 65536 + j; out = []; for (let k = 0; k < N; k++) if (cellKey[k] === want) out.push(k); memo.set(key, out); }
+    return out;
+  };
+  cellOf = k => Math.floor(cellKey[k] / 65536) + ',' + (cellKey[k] % 65536);
   // marks for the exclusive types only where they make D infinite (Peter, 2026-12-31)
   const markStyle = Number.isFinite(div.D) ? 'none' : 'patch';
   const marks = exclusiveMarks(markStyle, infiniteFor(meas, alpha), m, d1, d2, axis, S.cellLength, s, X, Y);
@@ -249,7 +274,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   const maxLog = Math.max(5, Math.ceil(Math.log10(maxCount)));
   for (const c of [...cells.values()].sort((a, b) => a.n - b.n)) {
     const a = c.i * L, b = c.j * L;
-    out.push(`<polygon class="cell" data-members="${c.members.join(' ')}" points="${P(a, b)} ${P(a + L, b)} ${P(a + L, b + L)} ${P(a, b + L)}" fill="${cellColor(c.n, maxLog)}" stroke="${shade(cellColor(c.n, maxLog), 0.7)}" stroke-width="0.6"/>`);
+    out.push(`<polygon class="cell" data-cell="${c.i},${c.j}" points="${P(a, b)} ${P(a + L, b)} ${P(a + L, b + L)} ${P(a, b + L)}" fill="${cellColor(c.n, maxLog)}" stroke="${shade(cellColor(c.n, maxLog), 0.7)}" stroke-width="0.6"/>`);
   }
 
   // outline
@@ -261,7 +286,8 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   const yrot = (k: number) => (d1[k] + d2[k]) / SQRT2;
   const maxEl = arrMax(el);
   const bins = new Map<number, { left: number; right: number }>();
-  const tie = Float64Array.from(m.types, t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; });
+  let tie = TIE_CACHE.get(m);   // a fixed hash per type name, kept per data set
+  if (!tie) { tie = Float64Array.from(m.types, t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; }); TIE_CACHE.set(m, tie); }
   // when D is infinite, the exclusive types that make it so carry no finite share (el = 0) but are the largest
   // contributions of all: label them too, beating any finite type in their bin, the more probable first (Peter, 2026-12-31)
   const [infL, infR] = Number.isFinite(div.D) ? [false, false] : infiniteFor(meas, alpha);

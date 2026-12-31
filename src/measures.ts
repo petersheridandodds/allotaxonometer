@@ -157,23 +157,41 @@ export function computeGeneric(meas: Measure, m: Mixed, alpha: number): Result {
 export function compute(meas: Measure, m: Mixed, alpha: number): Result {
   if (!meas.compute) return computeGeneric(meas, m, alpha);
   const r = meas.compute(m, alpha);
-  return { ...r, order: rankTypes(m, r.elements) };
+  return { D: r.D, elements: r.elements, normalization: r.normalization, order: rankTypes(m, r.elements) };
 }
 
 /** Types by contribution, largest first, the same way for every measure. Contributions equal to 12 significant digits
  *  are ties (floating-point noise of 1e-16 must not decide: Hellinger and PTD at α = 1/2 gave mirror-image exclusive
  *  pairs in opposite orders). Ties go to the more common type, then to a fixed pseudo-random key (hash of the name),
  *  so equal types interleave the two systems instead of following file order. */
-export function rankTypes(m: Mixed, el: ArrayLike<number>, infinite?: ArrayLike<number>): Uint32Array {
-  const N = el.length, [x1, x2] = values(m, 'probability');
-  // infinite terms (shown as 0) are the largest contributions of all
-  const r = Float64Array.from({ length: N }, (_, i) => (infinite?.[i] ? Infinity : el[i] ? +el[i].toPrecision(12) : 0));
-  // next, how far apart the type is in the two systems (log ratio): orders the types PTD at α = 0 gives zero weight
-  // (when exclusive types exist, they take all of the weight) as every ratio-only measure does
-  const lr = Float64Array.from(x1, (v, i) => (v > 0 && x2[i] > 0 ? +Math.abs(Math.log(v / x2[i])).toPrecision(12) : Infinity));
-  const big = Float64Array.from(x1, (v, i) => +Math.max(v, x2[i]).toPrecision(12));
-  const key = Uint32Array.from(m.types, t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; });
-  return Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => r[b] - r[a] || (r[a] === r[b] && r[a] !== Infinity ? lr[b] - lr[a] : 0) || big[b] - big[a] || key[a] - key[b]);
+export function rankTypes(m: Mixed, el: ArrayLike<number>, infinite?: ArrayLike<number>, K = 1000): Uint32Array {
+  // Only the top K are ever shown (the list is 40), so keep the K best in a heap: one pass, no sort of all N types
+  // (a full sort took ~3 s for Twitter's 1.9 million types).
+  const N = el.length, p1 = m.probs[0], p2 = m.probs[1];
+  const r = (i: number) => (infinite?.[i] ? Infinity : el[i] ? +el[i].toPrecision(12) : 0);
+  const lr = (i: number) => (p1[i] > 0 && p2[i] > 0 ? +Math.abs(Math.log(p1[i] / p2[i])).toPrecision(12) : Infinity);
+  const big = (i: number) => +Math.max(p1[i], p2[i]).toPrecision(12);
+  const key = (i: number) => { const t = m.types[i]; let h = 0x811c9dc5; for (let j = 0; j < t.length; j++) { h ^= t.charCodeAt(j); h = Math.imul(h, 0x01000193); } return h >>> 0; };
+  // > 0 when a comes before b
+  const before = (a: number, b: number) => {
+    const ra = r(a), rb = r(b);
+    if (ra !== rb) return ra - rb;
+    if (ra !== Infinity) { const d = lr(a) - lr(b); if (d) return d; }
+    return big(a) - big(b) || key(b) - key(a);
+  };
+  const k = Math.min(K, N), heap = new Uint32Array(k); let n = 0;   // min-heap by "before": heap[0] is the worst kept
+  const down = (i: number) => { for (;;) { const l = 2 * i + 1, rr = l + 1; let w = i; if (l < n && before(heap[w], heap[l]) > 0) w = l; if (rr < n && before(heap[w], heap[rr]) > 0) w = rr; if (w === i) return; [heap[i], heap[w]] = [heap[w], heap[i]]; i = w; } };
+  const up = (i: number) => { while (i > 0) { const pa = (i - 1) >> 1; if (before(heap[pa], heap[i]) <= 0) return; [heap[i], heap[pa]] = [heap[pa], heap[i]]; i = pa; } };
+  for (let i = 0; i < N; i++) {
+    if (n < k) { heap[n++] = i; up(n - 1); }
+    else {
+      // quick reject: clearly smaller than the worst kept (most of the millions of types)
+      const w = heap[0];
+      if (!infinite?.[i] && (infinite?.[w] || el[i] < el[w] * (1 - 1e-10))) continue;
+      if (before(i, w) > 0) { heap[0] = i; down(0); }
+    }
+  }
+  return heap.slice(0, n).sort((a, b) => before(b, a));
 }
 
 /** The values each axis shows: inverse ranks, or probabilities normalized to sum to 1. */

@@ -15,23 +15,16 @@ export interface Mixed {
 
 /** Matlab tiedrank(-x): rank 1 = largest, ties get the average rank. */
 export function tiedRankDesc(x: ArrayLike<number>): Float64Array {
-  const n = x.length, idx = Array.from({ length: n }, (_, i) => i);
-  idx.sort((a, b) => x[b] - x[a]);
-  const r = new Float64Array(n);
-  for (let i = 0; i < n; ) {
-    let j = i;
-    while (j + 1 < n && x[idx[j + 1]] === x[idx[i]]) j++;
-    const avg = (i + j) / 2 + 1;
-    for (let k = i; k <= j; k++) r[idx[k]] = avg;
-    i = j + 1;
-  }
-  return r;
+  // sort the values (native numeric sort), then each distinct value gets the mean of the ranks it spans
+  const n = x.length, v = Float64Array.from(x).sort().reverse(), avg = new Map<number, number>();
+  for (let i = 0; i < n; ) { let j = i; while (j + 1 < n && v[j + 1] === v[i]) j++; avg.set(v[i], (i + j) / 2 + 1); i = j + 1; }
+  return Float64Array.from(x, y => avg.get(y)!);
 }
 
 /** combine_distributions.m (counts branch): union of types, stable order. */
 export function combine(s1: System, s2: System): Mixed {
   const index = new Map<string, number>(), types: string[] = [];
-  for (const t of [...s1.types, ...s2.types]) if (!index.has(t)) { index.set(t, types.length); types.push(t); }
+  for (const s of [s1, s2]) for (const t of s.types) if (!index.has(t)) { index.set(t, types.length); types.push(t); }
   const N = types.length;
   const build = (s: System) => {
     const c = new Float64Array(N), p = new Float64Array(N), pres = new Uint8Array(N);
@@ -59,7 +52,9 @@ function orderDesc(w: ArrayLike<number>): Uint32Array {
 }
 const finish = (el: Float64Array, norm: number, weights: ArrayLike<number> = el): Divergence => {
   let D = 0; for (let i = 0; i < el.length; i++) { el[i] /= norm; D += el[i]; }
-  return { D, elements: el, normalization: norm, order: orderDesc(weights) };
+  // the full order is a sort of every type (a second for 2 million): only made when asked for
+  let order: Uint32Array | undefined;
+  return { D, elements: el, normalization: norm, get order() { return (order ??= orderDesc(weights)); } };
 };
 
 /** rank_turbulence_divergence.m */
