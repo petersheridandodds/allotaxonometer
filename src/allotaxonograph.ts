@@ -243,7 +243,9 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
     const i = Math.floor(d1[k] / L), j = Math.floor(d2[k] / L), key = i + ',' + j;
     const c = cells.get(key); if (c) { c.n++; c.members.push(k); } else cells.set(key, { i, j, n: 1, members: [k] });
   }
-  const marks = exclusiveMarks(S.exclusiveMark ?? 'brace', m, d1, d2, axis, S.cellLength, s, X, Y);
+  // marks for the exclusive types only where they make D infinite (Peter, 2026-12-31)
+  const markStyle = Number.isFinite(div.D) ? 'none' : (S.exclusiveMark ?? 'brace');
+  const marks = exclusiveMarks(markStyle, m, d1, d2, axis, S.cellLength, s, X, Y);
   out.push(...marks.under);
   let maxCount = 1; for (const c of cells.values()) maxCount = Math.max(maxCount, c.n);
   const maxLog = Math.max(5, Math.ceil(Math.log10(maxCount)));
@@ -261,12 +263,15 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   const yrot = (k: number) => (d1[k] + d2[k]) / SQRT2;
   const maxEl = arrMax(el);
   const bins = new Map<number, { left: number; right: number }>();
+  const tie = Float64Array.from(m.types, t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; });
   for (let k = 0; k < N; k++) {
     if (el[k] <= 0) continue;
     const b = Math.floor(yrot(k) / S.binWidth);
     const e = bins.get(b) ?? { left: -1, right: -1 };
-    if (d1[k] < d2[k] || (d1[k] === d2[k] && x1[k] > x2[k])) { if (e.left < 0 || el[k] > el[e.left]) e.left = k; }
-    else if (e.right < 0 || el[k] > el[e.right]) e.right = k;
+    // ties (e.g. a bin full of hapaxes) go to a fixed pseudo-random type, not the first in file (alphabetical) order
+    const beats = (j: number) => j < 0 || el[k] > el[j] || (el[k] === el[j] && tie[k] > tie[j]);
+    if (d1[k] < d2[k] || (d1[k] === d2[k] && x1[k] > x2[k])) { if (beats(e.left)) e.left = k; }
+    else if (beats(e.right)) e.right = k;
     bins.set(b, e);
   }
   const trunc = (w: string) => (w.length > S.maxLabelLength ? w.slice(0, S.maxLabelLength - 6) + '...' + w.slice(-3) : w);
@@ -278,7 +283,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
       const fill = mix(COLORS.ink, COLORS.bg, (1 - el[k] / maxEl) * S.labelFade);
       const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
       const lab = textTeX(trunc(m.types[k]));
-      const off = 7 + (excl && (S.exclusiveMark ?? 'brace') === 'brace' && axis.zeroD !== undefined ? 16 : 0);
+      const off = 7 + (excl && markStyle === 'brace' && axis.zeroD !== undefined ? 16 : 0);
       if (excl) out.push(triangle(px + side * (off + texWidth(lab, 15) + 10), yc + 5 - XMID * 15, side, fill));
       out.push(tex(lab, px + side * off, yc + 5, { size: 15, anchor: side < 0 ? 'end' : 'start', color: fill, attrs: `class="label" data-k="${k}"`, plain: trunc(m.types[k]) }));
     }
