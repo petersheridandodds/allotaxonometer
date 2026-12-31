@@ -19,10 +19,11 @@ export interface SpreadCurve {
   mad: number[]; madInfinity: number | null;             // mean |X - mean|, kept as a robustness check
 }
 
-export const DEFAULT_ALPHAS = Array.from({ length: 150 }, (_, i) => Math.round((0.02 * (i + 1)) * 100) / 100);
+// evenly spaced on the arctan scale used for alpha (figallotaxonometer9000.m), from just above 0 to just below infinity
+export const DEFAULT_ALPHAS = Array.from({ length: 160 }, (_, i) => Math.tan(((i + 1) / 161) * Math.PI / 2));
 
 export function spreadCurve(meas: Measure, x1: Float64Array, x2: Float64Array, totals: [number, number],
-  K = 50, alphas = DEFAULT_ALPHAS): SpreadCurve {
+  K = 40, alphas = DEFAULT_ALPHAS): SpreadCurve {
   const N = x1.length;
   let hi = -Infinity, minPos = Infinity;
   for (let i = 0; i < N; i++) {

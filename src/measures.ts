@@ -15,6 +15,8 @@ export interface Measure {
   symbol: string;               // superscript on D, e.g. 'P'
   basis: Basis;                 // what x is: 1/rank or probability
   tunable: boolean;             // has a parameter alpha
+  /** For fixed measures: the PTD alpha they behave like near the diagonal (Cha 2007 classification). */
+  effectiveAlpha?: number;
   alphaRange?: [number, number];
   /** Per-type term for values x1, x2 (>= 0). Must be 0 when x1 == x2 and grow as they separate. */
   term(x1: number, x2: number, alpha: number): number;
@@ -71,44 +73,41 @@ export const MEASURES: Measure[] = [
     term: turbulenceTerm, partner: turbulencePartner, compute: ptd, formula: TURB_FORMULA,
   },
   {
-    id: 'gjsd', name: 'Generalized Jensen-Shannon Divergence', symbol: 'JS', basis: 'probability', tunable: true, alphaRange: [0, 1],
-    note: 'Cichocki and Amari (2010) symmetric alpha divergence, type 2; alpha = 0 is the Jensen-Shannon divergence. Normalized so disjoint systems give 1.',
-    term(p, q, a) {
+    id: 'jsd', name: 'Jensen-Shannon Divergence', symbol: 'JS', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    note: 'Normalized so disjoint systems give 1 (that is, divided by ln 2).',
+    term(p, q) {
       const m = 0.5 * (p + q);
       if (m === 0) return 0;
-      let v: number;
-      if (a === 0) v = 0.5 * xlogy(p, p / m) + 0.5 * xlogy(q, q / m);
-      else if (a === 1) v = m * Math.log(m) - 0.5 * m * (Math.log(p) + Math.log(q));
-      else v = (1 / (2 * a * (a - 1))) * ((Math.pow(p, 1 - a) + Math.pow(q, 1 - a)) * Math.pow(m, a) - 2 * m);
-      return v > 0 && Number.isFinite(v) ? v : v === Infinity ? v : 0;
+      const v = 0.5 * xlogy(p, p / m) + 0.5 * xlogy(q, q / m);
+      return v > 0 ? v : 0;
     },
-    formula: a => (a === '0' ? 'v1 ln(2v1/(v1+v2)) + v2 ln(2v2/(v1+v2))' : `generalized JSD, α = ${a}`),
+    formula: () => 'v1 ln(v1/m) + v2 ln(v2/m),  m = (v1+v2)/2',
   },
   {
-    id: 'hellinger', name: 'Hellinger distance (squared)', symbol: 'H', basis: 'probability', tunable: false,
+    id: 'hellinger', name: 'Hellinger Distance (squared)', symbol: 'H', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (Math.sqrt(p) - Math.sqrt(q)) ** 2,
     partner: (x, T, _a, larger) => { const r = larger ? Math.sqrt(x) - Math.sqrt(T) : Math.sqrt(x) + Math.sqrt(T); return r < 0 ? NaN : r * r; },
     formula: () => '(√v1 − √v2)^{2}',
   },
   {
-    id: 'l1', name: 'L1 distance (total variation)', symbol: 'L1', basis: 'probability', tunable: false,
+    id: 'l1', name: 'L1 Distance (total variation)', symbol: 'L1', basis: 'probability', tunable: false, effectiveAlpha: 1,
     term: (p, q) => Math.abs(p - q),
     partner: (x, T, _a, larger) => { const r = larger ? x - T : x + T; return r < 0 ? NaN : r; },
     formula: () => '|v1 − v2|',
   },
   {
-    id: 'l2', name: 'Squared Euclidean distance', symbol: 'L2', basis: 'probability', tunable: false,
+    id: 'l2', name: 'Squared Euclidean Distance', symbol: 'L2', basis: 'probability', tunable: false, effectiveAlpha: 1,
     term: (p, q) => (p - q) ** 2,
     partner: (x, T, _a, larger) => { const r = larger ? x - Math.sqrt(T) : x + Math.sqrt(T); return r < 0 ? NaN : r; },
     formula: () => '(v1 − v2)^{2}',
   },
   {
-    id: 'chi2', name: 'Triangular χ² (Vicis symmetric)', symbol: 'χ²', basis: 'probability', tunable: false,
+    id: 'chi2', name: 'Triangular χ² Divergence', symbol: 'χ²', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q)),
     formula: () => '(v1 − v2)^{2} / (v1 + v2)',
   },
   {
-    id: 'canberra', name: 'Canberra distance', symbol: 'C', basis: 'probability', tunable: false,
+    id: 'canberra', name: 'Canberra Distance', symbol: 'C', basis: 'probability', tunable: false, effectiveAlpha: 0,
     term: (p, q) => (p + q === 0 ? 0 : Math.abs(p - q) / (p + q)),
     partner: (x, T, _a, larger) => (T >= 1 ? (larger ? 0 : NaN) : larger ? x * (1 - T) / (1 + T) : x * (1 + T) / (1 - T)),
     formula: () => '|v1 − v2| / (v1 + v2)',
@@ -140,3 +139,12 @@ export function partnerOf(meas: Measure, x: number, T: number, alpha: number, la
   for (let i = 0; i < 80; i++) { const mid = 0.5 * (lo + hi); if (f(mid) < 0) lo = mid; else hi = mid; }
   return 0.5 * (lo + hi);
 }
+
+/** Display name with its alpha: '(tunable)' or the effective alpha, e.g. 'Jensen-Shannon Divergence (α = 1/2)'. */
+export function measureLabel(m: Measure, fmt: (a: number) => string): string {
+  return m.tunable ? `${m.name} (tunable)` : m.effectiveAlpha !== undefined ? `${m.name} (α=${fmt(m.effectiveAlpha)})` : m.name;
+}
+
+/** Dial / plot position of alpha in [0, 1]: arctan scale, as in figallotaxonometer9000.m. */
+export const alphaPosition = (a: number) => (a === Infinity ? 1 : (2 / Math.PI) * Math.atan(a));
+export const alphaFromPosition = (t: number) => (t >= 1 ? Infinity : Math.tan((t * Math.PI) / 2));

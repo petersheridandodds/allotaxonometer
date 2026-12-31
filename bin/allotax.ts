@@ -5,7 +5,7 @@
 //
 // Inputs: one type per line, "type<TAB or comma>count" (a header line is skipped).
 // Options:
-//   --measure <id>      rtd | ptd | gjsd | hellinger | l1 | l2 | chi2 | canberra   (default ptd)
+//   --measure <id>      rtd | ptd | jsd | hellinger | l1 | l2 | chi2 | canberra   (default ptd)
 //   --alpha <a>         e.g. 1/3, 0.75, inf          (default 1/3)
 //   --sweep             flipbook: one page per alpha in 0, 1/12, ..., 2, 3, 5, inf (PDF only)
 //   --names "A|B"       system names                 (default: file names)
@@ -77,9 +77,9 @@ function main() {
   // spread curve once (it does not depend on the current alpha)
   const [x1, x2] = values(m, meas.basis);
   const totals: [number, number] = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
-  const spread = meas.tunable ? spreadCurve(meas, x1, x2, totals, 50) : false;
+  const spread = meas.tunable ? spreadCurve(meas, x1, x2, totals, 40) : false;
   const alphas = opt.sweep
-    ? [...Array.from({ length: 25 }, (_, i) => i / 12), 3, 5, Infinity].filter(a => a <= (meas.alphaRange?.[1] ?? Infinity) && !(meas.id === 'gjsd' && a >= 1))
+    ? [...Array.from({ length: 25 }, (_, i) => i / 12), 3, 5, Infinity].filter(a => a <= (meas.alphaRange?.[1] ?? Infinity))
     : [parseAlpha((opt.alpha as string) ?? '1/3')];
   const svgs = alphas.map(alpha => allotaxonograph(m, { ...base, alpha, spread }));
   if (out.endsWith('.svg')) { writeFileSync(out, svgs[0]); }

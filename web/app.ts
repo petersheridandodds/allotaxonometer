@@ -1,7 +1,7 @@
 // Interactive allotaxonometer: same renderer as the CLI, driven by controls.
 import { combine, type Mixed, type System } from '../src/core.ts';
 import { allotaxonograph } from '../src/allotaxonograph.ts';
-import { MEASURES, measureById, values, compute } from '../src/measures.ts';
+import { MEASURES, measureById, values, compute, measureLabel, alphaPosition, alphaFromPosition } from '../src/measures.ts';
 import { spreadCurve, type SpreadCurve } from '../src/spread.ts';
 import { parseSystem } from '../src/io.ts';
 
@@ -21,7 +21,8 @@ function gcd(a: number, b: number): number { return b ? gcd(b, a % b) : Math.abs
 interface State { m: Mixed; names: [string, string]; typeName: string; spread: Map<string, SpreadCurve | false>; }
 let state: State | null = null;
 
-for (const m of MEASURES) measureSel.add(new Option(m.name, m.id));
+for (const m of MEASURES) measureSel.add(new Option(measureLabel(m, fmtAlpha), m.id));
+const bgSel = $<HTMLSelectElement>('background');
 measureSel.value = 'ptd';
 
 function stopsFor(id: string) {
@@ -55,7 +56,7 @@ function spreadFor(id: string): SpreadCurve | false {
     else {
       const [x1, x2] = values(s.m, meas.basis);
       const tot: [number, number] = [s.m.counts[0].reduce((a, b) => a + b, 0), s.m.counts[1].reduce((a, b) => a + b, 0)];
-      s.spread.set(id, spreadCurve(meas, x1, x2, tot, 50));
+      s.spread.set(id, spreadCurve(meas, x1, x2, tot, 40));
     }
   }
   return s.spread.get(id)!;
@@ -67,12 +68,13 @@ function render() {
   raf = requestAnimationFrame(() => {
     if (!state) return;
     const meas = measureById(measureSel.value);
-    $('alphaWrap').style.display = meas.tunable ? '' : 'none';
+    $('alphaWrap').style.display = 'none';
     const alpha = currentAlpha();
     alphaOut.textContent = meas.tunable ? `α = ${fmtAlpha(alpha)}` : '';
     const t0 = performance.now();
     fig.innerHTML = allotaxonograph(state.m, {
       measure: meas.id, alpha: meas.tunable ? alpha : 1, spread: spreadFor(meas.id),
+      background: bgSel.value as 'split' | 'blue',
       system1Name: state.names[0].replace(/^file:/, ''), system2Name: state.names[1].replace(/^file:/, ''), typeName: state.typeName,
     });
     status.textContent = `${state.m.types.length.toLocaleString()} types · ${Math.round(performance.now() - t0)} ms`;
@@ -104,10 +106,19 @@ async function loadExample() {
 let found: number | null = null;
 function highlight(k: number) {
   fig.querySelectorAll('.hl').forEach(e => e.classList.remove('hl'));
+  fig.querySelectorAll('.hlbox').forEach(e => e.remove());
   for (const c of fig.querySelectorAll<SVGPolygonElement>('.cell')) {
     if ((' ' + c.dataset.members + ' ').includes(' ' + k + ' ')) { c.classList.add('hl'); c.parentNode!.appendChild(c); break; }
   }
-  fig.querySelectorAll<SVGTextElement>(`.label[data-k="${k}"]`).forEach(e => e.classList.add('hl'));
+  fig.querySelectorAll<SVGTextElement>(`.label[data-k="${k}"]`).forEach(e => {
+    e.classList.add('hl');
+    const b = e.getBBox();
+    const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    r.setAttribute('class', 'hlbox');
+    for (const [a, v] of [['x', b.x - 4], ['y', b.y - 2], ['width', b.width + 8], ['height', b.height + 4], ['rx', 3]] as const) r.setAttribute(a, String(v));
+    e.parentNode!.appendChild(r); e.parentNode!.appendChild(e);
+  });
+  fig.querySelectorAll<SVGGElement>(`.row[data-k="${k}"]`).forEach(e => e.classList.add('hl'));
 }
 
 function describe(k: number, el?: Float64Array) {
@@ -164,6 +175,33 @@ measureSel.addEventListener('change', () => {
   render();
 });
 alphaIn.addEventListener('input', render);
+bgSel.addEventListener('change', render);
+
+// the alpha scale at top left (and the variance plot) select alpha: click or drag along them
+let dragging: SVGGElement | null = null;
+function alphaFromPointer(g: SVGGElement, ev: PointerEvent) {
+  const svg = g.ownerSVGElement!, pt = svg.createSVGPoint();
+  pt.x = ev.clientX; pt.y = ev.clientY;
+  const u = pt.matrixTransform(svg.getScreenCTM()!.inverse());
+  const t = Math.max(0, Math.min(1, (u.x - +g.dataset.x0!) / +g.dataset.w!)) * +g.dataset.tmax!;
+  const stops = stopsFor(measureSel.value);
+  let best = 0;
+  stops.forEach((a, i) => { if (Math.abs(alphaPosition(a) - t) < Math.abs(alphaPosition(stops[best]) - t)) best = i; });
+  if (String(best) !== alphaIn.value) { alphaIn.value = String(best); render(); }
+}
+fig.addEventListener('pointerdown', ev => {
+  const g = (ev.target as Element).closest('.dial') as SVGGElement | null;
+  if (!g) return;
+  dragging = g; fig.setPointerCapture(ev.pointerId); ev.preventDefault();
+  alphaFromPointer(g, ev);
+});
+fig.addEventListener('pointermove', ev => {
+  if (!dragging) return;
+  const g = fig.querySelector<SVGGElement>(`.dial[data-role="${dragging.dataset.role}"]`) ?? dragging;
+  alphaFromPointer(g, ev);
+});
+fig.addEventListener('pointerup', () => { dragging = null; });
+void alphaFromPosition;
 document.addEventListener('keydown', e => {
   if ((e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'range') return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
