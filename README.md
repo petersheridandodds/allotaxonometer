@@ -6,7 +6,10 @@ systems, for rank-turbulence divergence (RTD), probability-turbulence divergence
 mixture, exactly Jensen-Shannon at β = 1, tuned by β), Cichocki and Amari's
 symmetric α-divergence of type 2 (Jensen-Shannon at α = 0), and other probability-based measures
 that are sums over types (JSD, Hellinger, L1, squared Euclidean, triangular χ²,
-Canberra, Motyka, ...). Every type is kept. All text in the figure is typeset by
+Canberra, Motyka, ...). Measures that rank types exactly like another (Bray-Curtis,
+Gower, Soergel, Kulczynski, Euclidean, Jaccard, Dice, Bhattacharyya, Matusita, Topsøe,
+harmonic mean, probabilistic symmetric χ², Clark) are instruments of their own: the map
+and list follow the shared per-type sum, and D is the measure's own value. Every type is kept. All text in the figure is typeset by
 MathJax (one font throughout, as in the papers).
 
 - **PDF and SVG from Node**: `bin/allotax.ts` (bundled as `dist/allotax.mjs`).

@@ -389,8 +389,45 @@ function zeroCrossing(meas: Measure, T: number, a: number): number {
   return hi;
 }
 
+/** Measures that rank types like another: the per-type sum they share, and their own definition of D. */
+const RANKS_LIKE: Record<string, string> = {
+  euclidean: 'l2', jaccard: 'l2', dice: 'l2', braycurtis: 'l1', gower: 'l1', soergel: 'l1', kulczynski: 'l1',
+  bhattacharyya: 'hellinger', matusita: 'hellinger', topsoe: 'jsd', harmonic: 'chi2', probchi2: 'chi2', clarkdist: 'clark',
+};
+function definitionTeX(id: string): string | null {
+  const p1 = 'p_{\\tau,1}', p2 = 'p_{\\tau,2}', S = '\\sum_{\\tau}';
+  const d = `\\left|${p1} - ${p2}\\right|`, d2 = `\\left(${p1} - ${p2}\\right)^{2}`;
+  const sq = `\\left(\\sqrt{${p1}} - \\sqrt{${p2}}\\right)^{2}`;
+  switch (id) {
+    case 'euclidean': return `D = \\Big(${S} ${d2}\\Big)^{1/2}`;
+    case 'jaccard': return `D = \\frac{${S} ${d2}}{${S} \\left(${p1}^{2} + ${p2}^{2} - ${p1}${p2}\\right)}`;
+    case 'dice': return `D = \\frac{${S} ${d2}}{${S} \\left(${p1}^{2} + ${p2}^{2}\\right)}`;
+    case 'braycurtis': return `D = \\frac{${S} ${d}}{${S} \\left(${p1} + ${p2}\\right)}`;
+    case 'gower': return `D = \\frac{1}{N} ${S} ${d}`;
+    case 'soergel': return `D = \\frac{${S} ${d}}{${S} \\max\\left(${p1}, ${p2}\\right)}`;
+    case 'kulczynski': return `D = \\frac{${S} ${d}}{${S} \\min\\left(${p1}, ${p2}\\right)}`;
+    case 'bhattacharyya': return `D = -\\ln ${S} \\sqrt{${p1} ${p2}}`;
+    case 'matusita': return `D = \\Big(${S} ${sq}\\Big)^{1/2}`;
+    case 'topsoe': return `D = ${S} \\big( \\cdots \\big), \\quad m_{\\tau} = \\tfrac{1}{2}\\left(${p1} + ${p2}\\right)`;
+    case 'harmonic': return `D = 1 - ${S} \\frac{2 ${p1} ${p2}}{${p1} + ${p2}}`;
+    case 'probchi2': return `D = 2 ${S} \\frac{${d2}}{${p1} + ${p2}}`;
+    case 'clarkdist': return `D = \\Big(${S} \\frac{${d2}}{\\left(${p1} + ${p2}\\right)^{2}}\\Big)^{1/2}`;
+  }
+  return null;
+}
+
+/** A value for the figure: three decimals, or three significant figures times a power of ten when small. */
+function valueTeX(v: number): string {
+  if (!Number.isFinite(v)) return '\\infty';
+  if (v === 0 || Math.abs(v) >= 1e-3) return v.toFixed(3);
+  const e = Math.floor(Math.log10(Math.abs(v)));
+  return `${(v / 10 ** e).toFixed(2)} \\times 10^{${e}}`;
+}
+
 /** The per-type term as TeX lines (the first is the formula, any others define its symbols). */
 function formulaTeX(meas: Measure, alpha: number): string[] {
+  const like = RANKS_LIKE[meas.id];
+  if (like) return [formulaTeX(measureById(like), alpha)[0], definitionTeX(meas.id)!];
   const rank = meas.basis === 'rank';
   const v = (i: number) => (rank ? `r_{\\tau,${i}}^{-1}` : `p_{\\tau,${i}}`);
   const vp = (i: number, e: string) => (rank ? `\\frac{1}{r_{\\tau,${i}}^{${e}}}` : `p_{\\tau,${i}}^{${e}}`);
@@ -465,9 +502,10 @@ function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, 
     o.push('</g>');
   }
   const sub = par ? `_{${alphaTeX(alpha)}}` : '';
-  o.push(tex(`D^{${symbolTeX(meas.symbol)}}${sub}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right) = ${Dval.toFixed(3)}`, x, y + 122, { size: 17, color: g }));
+  o.push(tex(`D^{${symbolTeX(meas.symbol)}}${sub}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right) = ${valueTeX(Dval)}`, x, y + 122, { size: 17, color: g }));
   formulaTeX(meas, alpha).forEach((line, i) =>
-    o.push(tex(i === 0 ? `\\displaystyle \\propto \\sum\\nolimits_{\\tau} ${line}` : line, x + (i === 0 ? 0 : 14), y + 162 + i * 32, { size: i === 0 ? 16 : 13, color: g })));
+    o.push(tex(i === 0 ? `\\displaystyle \\propto \\sum\\nolimits_{\\tau} ${line}` : line.startsWith('D =') ? `\\displaystyle ${line}` : line,
+      x + (i === 0 || line.startsWith('D =') ? 0 : 14), y + 162 + i * (line.startsWith('D =') ? 46 : 32), { size: i === 0 || line.startsWith('D =') ? 15 : 13, color: g })));
   return o;
 }
 

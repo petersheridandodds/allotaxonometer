@@ -28,6 +28,8 @@ export interface Measure {
   partner?(x: number, T: number, alpha: number, larger: boolean): number;
   /** Optional exact computation (used for RTD/PTD so results match the Matlab to the digit). */
   compute?(m: Mixed, alpha: number): Result;
+  /** The measure's own value, when it is not simply the normalized sum of terms (a root, a log, a global denominator). */
+  value?(x1: Float64Array, x2: Float64Array, alpha: number): number;
   /** Formula body for the figure, in a tiny markup: v1, v2 are the two values; ^{..} superscript. */
   formula(alphaLabel: string): string;
   note?: string;
@@ -108,6 +110,7 @@ export interface Result { D: number; elements: Float64Array; normalization: numb
 
 const orderDesc = (w: ArrayLike<number>) => Uint32Array.from({ length: w.length }, (_, i) => i).sort((a, b) => w[b] - w[a]);
 const xlogy = (x: number, y: number) => (x === 0 ? 0 : x * Math.log(y));
+const sum = (x1: Float64Array, x2: Float64Array, f: (p: number, q: number) => number) => { let t = 0; for (let i = 0; i < x1.length; i++) t += f(x1[i], x2[i]); return t; };
 
 /** Generic computation for probability measures: per-type terms normalized so disjoint systems give 1. */
 export function computeGeneric(meas: Measure, m: Mixed, alpha: number): Result {
@@ -121,6 +124,7 @@ export function computeGeneric(meas: Measure, m: Mixed, alpha: number): Result {
   }
   let D = 0;
   for (let i = 0; i < N; i++) { el[i] /= norm; D += el[i]; }
+  if (meas.value) D = meas.value(x1, x2, alpha);
   // ties (e.g. every exclusive type at the maximum for Canberra) go to the more common type first,
   // so both systems' exclusive types interleave instead of following file order
   const big = Float64Array.from(x1, (v, i) => Math.max(v, x2[i]));
@@ -205,7 +209,7 @@ export const MEASURES: Measure[] = [
     note: 'Every exclusive type contributes the maximum, 1.',
   },
   {
-    id: 'clark', ratioOnly: true, name: 'Clark Distance (squared; Cha "Divergence")', symbol: 'Cl', basis: 'probability', tunable: false, effectiveAlpha: 0,
+    id: 'clark', ratioOnly: true, name: 'Divergence (Cha 2007; squared Clark)', symbol: 'Dv', basis: 'probability', tunable: false, effectiveAlpha: 0,
     term: (p, q) => (p + q === 0 ? 0 : ((p - q) / (p + q)) ** 2),
     formula: () => '(v1 − v2)^{2} / (v1 + v2)^{2}',
     note: 'Every exclusive type contributes the maximum, 1.',
@@ -225,6 +229,7 @@ export const MEASURES: Measure[] = [
     term: (p, q) => (Math.sqrt(p) - Math.sqrt(q)) ** 2,
     partner: (x, T, _a, larger) => { const r = larger ? Math.sqrt(x) - Math.sqrt(T) : Math.sqrt(x) + Math.sqrt(T); return r < 0 ? NaN : r * r; },
     formula: () => '(√v1 − √v2)^{2}',
+    note: 'Also called the squared-chord distance.',
   },  {
     id: 'chi2', name: 'Triangular χ² Divergence', symbol: 'χ²', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
     term: (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q)),
@@ -235,7 +240,7 @@ export const MEASURES: Measure[] = [
     formula: () => '(v1 − v2)^{2} / max(v1, v2)',
   },
   {
-    id: 'l1', name: 'L1 Distance (total variation)', symbol: 'L1', basis: 'probability', tunable: false, effectiveAlpha: 1,
+    id: 'l1', name: 'City Block Distance (L1, total variation)', symbol: 'L1', basis: 'probability', tunable: false, effectiveAlpha: 1,
     term: (p, q) => Math.abs(p - q),
     partner: (x, T, _a, larger) => { const r = larger ? x - T : x + T; return r < 0 ? NaN : r; },
     formula: () => '|v1 − v2|',
@@ -262,6 +267,97 @@ export const MEASURES: Measure[] = [
     term: (p, q) => (p === q ? 0 : Math.max(p, q)),
     formula: () => 'max(v1, v2)',
     note: 'Per-type term max(p, q), as PTD at α = ∞. Types equal in both systems count 0 here (Motyka counts them, so its minimum is 1/2).',
+  },
+  // ---- Cha (2007) measures that rank types exactly like one above (same per-type term up to a constant, or a monotone
+  // outer transform, or a denominator that is the same for every type). Each is its own instrument so readers can find
+  // the measure they know; the map and list follow the per-type term, and D is the measure's own value (Peter, 2026-12-31).
+  {
+    id: 'euclidean', name: 'Euclidean Distance', symbol: 'Eu', basis: 'probability', tunable: false, effectiveAlpha: 1,
+    term: (p, q) => (p - q) ** 2,
+    partner: (x, T, _a, larger) => { const r = larger ? x - Math.sqrt(T) : x + Math.sqrt(T); return r < 0 ? NaN : r; },
+    value: (x1, x2) => Math.sqrt(sum(x1, x2, (p, q) => (p - q) ** 2)),
+    formula: () => '(v1 − v2)^{2}',
+    note: 'The square root of the squared Euclidean distance: same ordering of types.',
+  },  {
+    id: 'jaccard', name: 'Jaccard Distance (Kumar-Hassebrook)', symbol: 'Ja', basis: 'probability', tunable: false, effectiveAlpha: 1,
+    term: (p, q) => (p - q) ** 2,
+    partner: (x, T, _a, larger) => { const r = larger ? x - Math.sqrt(T) : x + Math.sqrt(T); return r < 0 ? NaN : r; },
+    value: (x1, x2) => sum(x1, x2, (p, q) => (p - q) ** 2) / sum(x1, x2, (p, q) => p * p + q * q - p * q),
+    formula: () => '(v1 − v2)^{2}',
+    note: 'Cha eqs. 21 and 22: one minus the Kumar-Hassebrook (PCE) similarity. Ranks types like squared Euclidean.',
+  },  {
+    id: 'dice', name: 'Dice Distance', symbol: 'Di', basis: 'probability', tunable: false, effectiveAlpha: 1,
+    term: (p, q) => (p - q) ** 2,
+    partner: (x, T, _a, larger) => { const r = larger ? x - Math.sqrt(T) : x + Math.sqrt(T); return r < 0 ? NaN : r; },
+    value: (x1, x2) => sum(x1, x2, (p, q) => (p - q) ** 2) / sum(x1, x2, (p, q) => p * p + q * q),
+    formula: () => '(v1 − v2)^{2}',
+    note: 'Cha eq. 23. Ranks types like squared Euclidean.',
+  },  {
+    id: 'braycurtis', name: 'Bray-Curtis Dissimilarity (Sørensen)', symbol: 'BC', basis: 'probability', tunable: false, effectiveAlpha: 1,
+    term: (p, q) => Math.abs(p - q),
+    partner: (x, T, _a, larger) => { const r = larger ? x - T : x + T; return r < 0 ? NaN : r; },
+    value: (x1, x2) => sum(x1, x2, (p, q) => Math.abs(p - q)) / sum(x1, x2, (p, q) => p + q),
+    formula: () => '|v1 − v2|',
+    note: 'Also called Sørensen or Czekanowski. Ranks types like L1.',
+  },  {
+    id: 'gower', name: 'Gower Distance', symbol: 'G', basis: 'probability', tunable: false, effectiveAlpha: 1,
+    term: (p, q) => Math.abs(p - q),
+    partner: (x, T, _a, larger) => { const r = larger ? x - T : x + T; return r < 0 ? NaN : r; },
+    value: (x1, x2) => sum(x1, x2, (p, q) => Math.abs(p - q)) / x1.length,
+    formula: () => '|v1 − v2|',
+    note: 'L1 divided by the number of types. Ranks types like L1.',
+  },  {
+    id: 'soergel', name: 'Soergel Distance (Tanimoto, Ruzicka)', symbol: 'So', basis: 'probability', tunable: false, effectiveAlpha: 1,
+    term: (p, q) => Math.abs(p - q),
+    partner: (x, T, _a, larger) => { const r = larger ? x - T : x + T; return r < 0 ? NaN : r; },
+    value: (x1, x2) => sum(x1, x2, (p, q) => Math.abs(p - q)) / sum(x1, x2, (p, q) => Math.max(p, q)),
+    formula: () => '|v1 − v2|',
+    note: 'Σ|p − q| / Σ max(p, q); Tanimoto and one minus Ruzicka are the same. Ranks types like L1.',
+  },  {
+    id: 'kulczynski', name: 'Kulczynski Distance', symbol: 'K', basis: 'probability', tunable: false, effectiveAlpha: 1,
+    term: (p, q) => Math.abs(p - q),
+    partner: (x, T, _a, larger) => { const r = larger ? x - T : x + T; return r < 0 ? NaN : r; },
+    value: (x1, x2) => sum(x1, x2, (p, q) => Math.abs(p - q)) / sum(x1, x2, (p, q) => Math.min(p, q)),
+    formula: () => '|v1 − v2|',
+    note: 'Σ|p − q| / Σ min(p, q): infinite for systems with no types in common. Ranks types like L1.',
+  },  {
+    id: 'bhattacharyya', name: 'Bhattacharyya Distance', symbol: 'B', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (Math.sqrt(p) - Math.sqrt(q)) ** 2,
+    partner: (x, T, _a, larger) => { const r = larger ? Math.sqrt(x) - Math.sqrt(T) : Math.sqrt(x) + Math.sqrt(T); return r < 0 ? NaN : r * r; },
+    value: (x1, x2) => -Math.log(sum(x1, x2, (p, q) => Math.sqrt(p * q))),
+    formula: () => '(√v1 − √v2)^{2}',
+    note: '−ln Σ √(pq), a monotone function of the squared-chord sum: ranks types like Hellinger. Infinite for systems with no types in common.',
+  },  {
+    id: 'matusita', name: 'Matusita Distance', symbol: 'Ma', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (Math.sqrt(p) - Math.sqrt(q)) ** 2,
+    partner: (x, T, _a, larger) => { const r = larger ? Math.sqrt(x) - Math.sqrt(T) : Math.sqrt(x) + Math.sqrt(T); return r < 0 ? NaN : r * r; },
+    value: (x1, x2) => Math.sqrt(sum(x1, x2, (p, q) => (Math.sqrt(p) - Math.sqrt(q)) ** 2)),
+    formula: () => '(√v1 − √v2)^{2}',
+    note: 'The square root of the squared-chord sum. Ranks types like Hellinger.',
+  },  {
+    id: 'topsoe', name: 'Topsøe Divergence', symbol: 'To', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term(p, q) { const m = 0.5 * (p + q); if (m === 0) return 0; const v = xlogy(p, p / m) + xlogy(q, q / m); return v > 0 ? v : 0; },
+    value: (x1, x2) => sum(x1, x2, (p, q) => { const m = 0.5 * (p + q); return m === 0 ? 0 : xlogy(p, p / m) + xlogy(q, q / m); }),
+    formula: () => 'v1 ln(v1/m) + v2 ln(v2/m),  m = (v1+v2)/2',
+    note: 'Twice the Jensen-Shannon divergence (in nats).',
+  },  {
+    id: 'harmonic', name: 'Harmonic Mean Distance', symbol: 'HM', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q)),
+    value: (x1, x2) => 1 - sum(x1, x2, (p, q) => (p + q === 0 ? 0 : (2 * p * q) / (p + q))),
+    formula: () => '(v1 − v2)^{2} / (v1 + v2)',
+    note: 'One minus Σ 2pq/(p + q), which is half the triangular χ² sum: ranks types like it.',
+  },  {
+    id: 'probchi2', name: 'Probabilistic Symmetric χ² Divergence', symbol: 'PS', basis: 'probability', tunable: false, effectiveAlpha: 1 / 2,
+    term: (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q)),
+    value: (x1, x2) => 2 * sum(x1, x2, (p, q) => (p + q === 0 ? 0 : (p - q) ** 2 / (p + q))),
+    formula: () => '(v1 − v2)^{2} / (v1 + v2)',
+    note: 'Twice the triangular χ² sum.',
+  },  {
+    id: 'clarkdist', ratioOnly: true, name: 'Clark Distance', symbol: 'Cl', basis: 'probability', tunable: false, effectiveAlpha: 0,
+    term: (p, q) => (p + q === 0 ? 0 : ((p - q) / (p + q)) ** 2),
+    value: (x1, x2) => Math.sqrt(sum(x1, x2, (p, q) => (p + q === 0 ? 0 : ((p - q) / (p + q)) ** 2))),
+    formula: () => '(v1 − v2)^{2} / (v1 + v2)^{2}',
+    note: 'The square root of Cha\'s Divergence. Ranks types like it.',
   },
 ];
 

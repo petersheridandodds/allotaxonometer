@@ -73,8 +73,9 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 
 /** Escape arbitrary text (a type's name, a system's name) for use inside \text{...}. */
 export function textEscape(s: string): string {
-  return s.replace(/[\\{}$&#^_%~]/g, c => ({
-    '\\': '\\backslash ', '{': '\\{', '}': '\\}', '$': '\\$', '&': '\\&', '#': '\\#', '^': '\\^{}', '_': '\\_', '%': '\\%', '~': '\\~{}',
+  // MathJax's \text shows _ & # % ^ ~ as they are (and would show \_ with its backslash); only \ { } $ need care.
+  return s.replace(/[\\{}$]/g, c => ({
+    '\\': '\\backslash ', '{': '\\{', '}': '\\}', '$': '\\$',
   } as Record<string, string>)[c]).replace(/\\backslash /g, '$\\backslash$');
 }
 
@@ -88,7 +89,9 @@ export function prose(s: string, bold = false): string {
   let out = '', run = '';
   const flush = () => { if (run) out += `${bold ? '\\textbf' : '\\text'}{${textEscape(run)}}`; run = ''; };
   for (const c of s) {
-    if (GREEK[c] && c !== '−') { flush(); out += bold && /[αβχδΩ]/.test(c) ? `\\boldsymbol{${GREEK[c]}}` : `{${GREEK[c]}}`; }
+    // MathJax's fonts have no ø (it falls back with a wrong width): build it from o and a slash.
+    if (c === 'ø') { flush(); out += bold ? '{\\rlap{\\kern0.06em\\raise0.05ex{\\small\\boldsymbol /}}\\textbf{o}}' : '{\\rlap{\\kern0.07em\\raise0.06ex{\\scriptsize /}}\\text{o}}'; }
+    else if (GREEK[c] && c !== '−') { flush(); out += bold && /[αβχδΩ]/.test(c) ? `\\boldsymbol{${GREEK[c]}}` : `{${GREEK[c]}}`; }
     else run += c;
   }
   flush();

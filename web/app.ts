@@ -33,6 +33,8 @@ let alpha = 1 / 3;
     if (!groups.has(key)) { const g = document.createElement('optgroup'); g.label = key; groups.set(key, g); measureSel.appendChild(g); }
     groups.get(key)!.appendChild(new Option(measureLabel(m, fmtAlpha), m.id));
   }
+  // fixed-α groups alphabetical, so readers can find the measure they know
+  for (const [k, g] of groups) if (k !== 'Tunable') [...g.children].sort((x, y) => x.textContent!.localeCompare(y.textContent!)).forEach(o => g.appendChild(o));
   measureSel.value = 'ptd';
 }
 

@@ -20180,12 +20180,12 @@ var require_numeric = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.max = exports.sum = void 0;
-    function sum(A) {
+    function sum2(A) {
       return A.reduce(function(a, b) {
         return a + b;
       }, 0);
     }
-    exports.sum = sum;
+    exports.sum = sum2;
     function max(A) {
       return A.reduce(function(a, b) {
         return Math.max(a, b);
@@ -35625,6 +35625,11 @@ var ALPHA2_PARAM = {
   default: 0
 };
 var xlogy = (x, y) => x === 0 ? 0 : x * Math.log(y);
+var sum = (x1, x2, f) => {
+  let t = 0;
+  for (let i = 0; i < x1.length; i++) t += f(x1[i], x2[i]);
+  return t;
+};
 function computeGeneric(meas, m, alpha) {
   const [x1, x2] = values(m, meas.basis);
   const N = x1.length, el = new Float64Array(N);
@@ -35639,6 +35644,7 @@ function computeGeneric(meas, m, alpha) {
     el[i] /= norm;
     D += el[i];
   }
+  if (meas.value) D = meas.value(x1, x2, alpha);
   const big = Float64Array.from(x1, (v, i) => Math.max(v, x2[i]));
   const key = (k) => {
     const t = m.types[k];
@@ -35766,8 +35772,8 @@ var MEASURES = [
   {
     id: "clark",
     ratioOnly: true,
-    name: 'Clark Distance (squared; Cha "Divergence")',
-    symbol: "Cl",
+    name: "Divergence (Cha 2007; squared Clark)",
+    symbol: "Dv",
     basis: "probability",
     tunable: false,
     effectiveAlpha: 0,
@@ -35803,7 +35809,8 @@ var MEASURES = [
       const r = larger ? Math.sqrt(x) - Math.sqrt(T) : Math.sqrt(x) + Math.sqrt(T);
       return r < 0 ? NaN : r * r;
     },
-    formula: () => "(\u221Av1 \u2212 \u221Av2)^{2}"
+    formula: () => "(\u221Av1 \u2212 \u221Av2)^{2}",
+    note: "Also called the squared-chord distance."
   },
   {
     id: "chi2",
@@ -35827,7 +35834,7 @@ var MEASURES = [
   },
   {
     id: "l1",
-    name: "L1 Distance (total variation)",
+    name: "City Block Distance (L1, total variation)",
     symbol: "L1",
     basis: "probability",
     tunable: false,
@@ -35889,6 +35896,210 @@ var MEASURES = [
     term: (p, q) => p === q ? 0 : Math.max(p, q),
     formula: () => "max(v1, v2)",
     note: "Per-type term max(p, q), as PTD at \u03B1 = \u221E. Types equal in both systems count 0 here (Motyka counts them, so its minimum is 1/2)."
+  },
+  // ---- Cha (2007) measures that rank types exactly like one above (same per-type term up to a constant, or a monotone
+  // outer transform, or a denominator that is the same for every type). Each is its own instrument so readers can find
+  // the measure they know; the map and list follow the per-type term, and D is the measure's own value (Peter, 2026-12-31).
+  {
+    id: "euclidean",
+    name: "Euclidean Distance",
+    symbol: "Eu",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1,
+    term: (p, q) => (p - q) ** 2,
+    partner: (x, T, _a, larger) => {
+      const r = larger ? x - Math.sqrt(T) : x + Math.sqrt(T);
+      return r < 0 ? NaN : r;
+    },
+    value: (x1, x2) => Math.sqrt(sum(x1, x2, (p, q) => (p - q) ** 2)),
+    formula: () => "(v1 \u2212 v2)^{2}",
+    note: "The square root of the squared Euclidean distance: same ordering of types."
+  },
+  {
+    id: "jaccard",
+    name: "Jaccard Distance (Kumar-Hassebrook)",
+    symbol: "Ja",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1,
+    term: (p, q) => (p - q) ** 2,
+    partner: (x, T, _a, larger) => {
+      const r = larger ? x - Math.sqrt(T) : x + Math.sqrt(T);
+      return r < 0 ? NaN : r;
+    },
+    value: (x1, x2) => sum(x1, x2, (p, q) => (p - q) ** 2) / sum(x1, x2, (p, q) => p * p + q * q - p * q),
+    formula: () => "(v1 \u2212 v2)^{2}",
+    note: "Cha eqs. 21 and 22: one minus the Kumar-Hassebrook (PCE) similarity. Ranks types like squared Euclidean."
+  },
+  {
+    id: "dice",
+    name: "Dice Distance",
+    symbol: "Di",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1,
+    term: (p, q) => (p - q) ** 2,
+    partner: (x, T, _a, larger) => {
+      const r = larger ? x - Math.sqrt(T) : x + Math.sqrt(T);
+      return r < 0 ? NaN : r;
+    },
+    value: (x1, x2) => sum(x1, x2, (p, q) => (p - q) ** 2) / sum(x1, x2, (p, q) => p * p + q * q),
+    formula: () => "(v1 \u2212 v2)^{2}",
+    note: "Cha eq. 23. Ranks types like squared Euclidean."
+  },
+  {
+    id: "braycurtis",
+    name: "Bray-Curtis Dissimilarity (S\xF8rensen)",
+    symbol: "BC",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1,
+    term: (p, q) => Math.abs(p - q),
+    partner: (x, T, _a, larger) => {
+      const r = larger ? x - T : x + T;
+      return r < 0 ? NaN : r;
+    },
+    value: (x1, x2) => sum(x1, x2, (p, q) => Math.abs(p - q)) / sum(x1, x2, (p, q) => p + q),
+    formula: () => "|v1 \u2212 v2|",
+    note: "Also called S\xF8rensen or Czekanowski. Ranks types like L1."
+  },
+  {
+    id: "gower",
+    name: "Gower Distance",
+    symbol: "G",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1,
+    term: (p, q) => Math.abs(p - q),
+    partner: (x, T, _a, larger) => {
+      const r = larger ? x - T : x + T;
+      return r < 0 ? NaN : r;
+    },
+    value: (x1, x2) => sum(x1, x2, (p, q) => Math.abs(p - q)) / x1.length,
+    formula: () => "|v1 \u2212 v2|",
+    note: "L1 divided by the number of types. Ranks types like L1."
+  },
+  {
+    id: "soergel",
+    name: "Soergel Distance (Tanimoto, Ruzicka)",
+    symbol: "So",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1,
+    term: (p, q) => Math.abs(p - q),
+    partner: (x, T, _a, larger) => {
+      const r = larger ? x - T : x + T;
+      return r < 0 ? NaN : r;
+    },
+    value: (x1, x2) => sum(x1, x2, (p, q) => Math.abs(p - q)) / sum(x1, x2, (p, q) => Math.max(p, q)),
+    formula: () => "|v1 \u2212 v2|",
+    note: "\u03A3|p \u2212 q| / \u03A3 max(p, q); Tanimoto and one minus Ruzicka are the same. Ranks types like L1."
+  },
+  {
+    id: "kulczynski",
+    name: "Kulczynski Distance",
+    symbol: "K",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1,
+    term: (p, q) => Math.abs(p - q),
+    partner: (x, T, _a, larger) => {
+      const r = larger ? x - T : x + T;
+      return r < 0 ? NaN : r;
+    },
+    value: (x1, x2) => sum(x1, x2, (p, q) => Math.abs(p - q)) / sum(x1, x2, (p, q) => Math.min(p, q)),
+    formula: () => "|v1 \u2212 v2|",
+    note: "\u03A3|p \u2212 q| / \u03A3 min(p, q): infinite for systems with no types in common. Ranks types like L1."
+  },
+  {
+    id: "bhattacharyya",
+    name: "Bhattacharyya Distance",
+    symbol: "B",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => (Math.sqrt(p) - Math.sqrt(q)) ** 2,
+    partner: (x, T, _a, larger) => {
+      const r = larger ? Math.sqrt(x) - Math.sqrt(T) : Math.sqrt(x) + Math.sqrt(T);
+      return r < 0 ? NaN : r * r;
+    },
+    value: (x1, x2) => -Math.log(sum(x1, x2, (p, q) => Math.sqrt(p * q))),
+    formula: () => "(\u221Av1 \u2212 \u221Av2)^{2}",
+    note: "\u2212ln \u03A3 \u221A(pq), a monotone function of the squared-chord sum: ranks types like Hellinger. Infinite for systems with no types in common."
+  },
+  {
+    id: "matusita",
+    name: "Matusita Distance",
+    symbol: "Ma",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => (Math.sqrt(p) - Math.sqrt(q)) ** 2,
+    partner: (x, T, _a, larger) => {
+      const r = larger ? Math.sqrt(x) - Math.sqrt(T) : Math.sqrt(x) + Math.sqrt(T);
+      return r < 0 ? NaN : r * r;
+    },
+    value: (x1, x2) => Math.sqrt(sum(x1, x2, (p, q) => (Math.sqrt(p) - Math.sqrt(q)) ** 2)),
+    formula: () => "(\u221Av1 \u2212 \u221Av2)^{2}",
+    note: "The square root of the squared-chord sum. Ranks types like Hellinger."
+  },
+  {
+    id: "topsoe",
+    name: "Tops\xF8e Divergence",
+    symbol: "To",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term(p, q) {
+      const m = 0.5 * (p + q);
+      if (m === 0) return 0;
+      const v = xlogy(p, p / m) + xlogy(q, q / m);
+      return v > 0 ? v : 0;
+    },
+    value: (x1, x2) => sum(x1, x2, (p, q) => {
+      const m = 0.5 * (p + q);
+      return m === 0 ? 0 : xlogy(p, p / m) + xlogy(q, q / m);
+    }),
+    formula: () => "v1 ln(v1/m) + v2 ln(v2/m),  m = (v1+v2)/2",
+    note: "Twice the Jensen-Shannon divergence (in nats)."
+  },
+  {
+    id: "harmonic",
+    name: "Harmonic Mean Distance",
+    symbol: "HM",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p + q === 0 ? 0 : (p - q) ** 2 / (p + q),
+    value: (x1, x2) => 1 - sum(x1, x2, (p, q) => p + q === 0 ? 0 : 2 * p * q / (p + q)),
+    formula: () => "(v1 \u2212 v2)^{2} / (v1 + v2)",
+    note: "One minus \u03A3 2pq/(p + q), which is half the triangular \u03C7\xB2 sum: ranks types like it."
+  },
+  {
+    id: "probchi2",
+    name: "Probabilistic Symmetric \u03C7\xB2 Divergence",
+    symbol: "PS",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 1 / 2,
+    term: (p, q) => p + q === 0 ? 0 : (p - q) ** 2 / (p + q),
+    value: (x1, x2) => 2 * sum(x1, x2, (p, q) => p + q === 0 ? 0 : (p - q) ** 2 / (p + q)),
+    formula: () => "(v1 \u2212 v2)^{2} / (v1 + v2)",
+    note: "Twice the triangular \u03C7\xB2 sum."
+  },
+  {
+    id: "clarkdist",
+    ratioOnly: true,
+    name: "Clark Distance",
+    symbol: "Cl",
+    basis: "probability",
+    tunable: false,
+    effectiveAlpha: 0,
+    term: (p, q) => p + q === 0 ? 0 : ((p - q) / (p + q)) ** 2,
+    value: (x1, x2) => Math.sqrt(sum(x1, x2, (p, q) => p + q === 0 ? 0 : ((p - q) / (p + q)) ** 2)),
+    formula: () => "(v1 \u2212 v2)^{2} / (v1 + v2)^{2}",
+    note: "The square root of Cha's Divergence. Ranks types like it."
   }
 ];
 var measureById = (id) => {
@@ -36120,17 +36331,11 @@ function tex(src, x, y, o = {}) {
 }
 var esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 function textEscape(s) {
-  return s.replace(/[\\{}$&#^_%~]/g, (c) => ({
+  return s.replace(/[\\{}$]/g, (c) => ({
     "\\": "\\backslash ",
     "{": "\\{",
     "}": "\\}",
-    "$": "\\$",
-    "&": "\\&",
-    "#": "\\#",
-    "^": "\\^{}",
-    "_": "\\_",
-    "%": "\\%",
-    "~": "\\~{}"
+    "$": "\\$"
   })[c]).replace(/\\backslash /g, "$\\backslash$");
 }
 var GREEK = {
@@ -36151,7 +36356,10 @@ function prose(s, bold = false) {
     run = "";
   };
   for (const c of s) {
-    if (GREEK[c] && c !== "\u2212") {
+    if (c === "\xF8") {
+      flush();
+      out += bold ? "{\\rlap{\\kern0.06em\\raise0.05ex{\\small\\boldsymbol /}}\\textbf{o}}" : "{\\rlap{\\kern0.07em\\raise0.06ex{\\scriptsize /}}\\text{o}}";
+    } else if (GREEK[c] && c !== "\u2212") {
       flush();
       out += bold && /[αβχδΩ]/.test(c) ? `\\boldsymbol{${GREEK[c]}}` : `{${GREEK[c]}}`;
     } else run += c;
@@ -36503,7 +36711,64 @@ function zeroCrossing(meas, T, a) {
   }
   return hi;
 }
+var RANKS_LIKE = {
+  euclidean: "l2",
+  jaccard: "l2",
+  dice: "l2",
+  braycurtis: "l1",
+  gower: "l1",
+  soergel: "l1",
+  kulczynski: "l1",
+  bhattacharyya: "hellinger",
+  matusita: "hellinger",
+  topsoe: "jsd",
+  harmonic: "chi2",
+  probchi2: "chi2",
+  clarkdist: "clark"
+};
+function definitionTeX(id) {
+  const p1 = "p_{\\tau,1}", p2 = "p_{\\tau,2}", S = "\\sum_{\\tau}";
+  const d = `\\left|${p1} - ${p2}\\right|`, d2 = `\\left(${p1} - ${p2}\\right)^{2}`;
+  const sq = `\\left(\\sqrt{${p1}} - \\sqrt{${p2}}\\right)^{2}`;
+  switch (id) {
+    case "euclidean":
+      return `D = \\Big(${S} ${d2}\\Big)^{1/2}`;
+    case "jaccard":
+      return `D = \\frac{${S} ${d2}}{${S} \\left(${p1}^{2} + ${p2}^{2} - ${p1}${p2}\\right)}`;
+    case "dice":
+      return `D = \\frac{${S} ${d2}}{${S} \\left(${p1}^{2} + ${p2}^{2}\\right)}`;
+    case "braycurtis":
+      return `D = \\frac{${S} ${d}}{${S} \\left(${p1} + ${p2}\\right)}`;
+    case "gower":
+      return `D = \\frac{1}{N} ${S} ${d}`;
+    case "soergel":
+      return `D = \\frac{${S} ${d}}{${S} \\max\\left(${p1}, ${p2}\\right)}`;
+    case "kulczynski":
+      return `D = \\frac{${S} ${d}}{${S} \\min\\left(${p1}, ${p2}\\right)}`;
+    case "bhattacharyya":
+      return `D = -\\ln ${S} \\sqrt{${p1} ${p2}}`;
+    case "matusita":
+      return `D = \\Big(${S} ${sq}\\Big)^{1/2}`;
+    case "topsoe":
+      return `D = ${S} \\big( \\cdots \\big), \\quad m_{\\tau} = \\tfrac{1}{2}\\left(${p1} + ${p2}\\right)`;
+    case "harmonic":
+      return `D = 1 - ${S} \\frac{2 ${p1} ${p2}}{${p1} + ${p2}}`;
+    case "probchi2":
+      return `D = 2 ${S} \\frac{${d2}}{${p1} + ${p2}}`;
+    case "clarkdist":
+      return `D = \\Big(${S} \\frac{${d2}}{\\left(${p1} + ${p2}\\right)^{2}}\\Big)^{1/2}`;
+  }
+  return null;
+}
+function valueTeX(v) {
+  if (!Number.isFinite(v)) return "\\infty";
+  if (v === 0 || Math.abs(v) >= 1e-3) return v.toFixed(3);
+  const e = Math.floor(Math.log10(Math.abs(v)));
+  return `${(v / 10 ** e).toFixed(2)} \\times 10^{${e}}`;
+}
 function formulaTeX(meas, alpha) {
+  const like = RANKS_LIKE[meas.id];
+  if (like) return [formulaTeX(measureById(like), alpha)[0], definitionTeX(meas.id)];
   const rank = meas.basis === "rank";
   const v = (i) => rank ? `r_{\\tau,${i}}^{-1}` : `p_{\\tau,${i}}`;
   const vp = (i, e) => rank ? `\\frac{1}{r_{\\tau,${i}}^{${e}}}` : `p_{\\tau,${i}}^{${e}}`;
@@ -36592,8 +36857,13 @@ function instrumentBlock(meas, alpha, Dval, x, y, peaks) {
     o.push("</g>");
   }
   const sub = par ? `_{${alphaTeX(alpha)}}` : "";
-  o.push(tex(`D^{${symbolTeX(meas.symbol)}}${sub}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right) = ${Dval.toFixed(3)}`, x, y + 122, { size: 17, color: g }));
-  formulaTeX(meas, alpha).forEach((line, i) => o.push(tex(i === 0 ? `\\displaystyle \\propto \\sum\\nolimits_{\\tau} ${line}` : line, x + (i === 0 ? 0 : 14), y + 162 + i * 32, { size: i === 0 ? 16 : 13, color: g })));
+  o.push(tex(`D^{${symbolTeX(meas.symbol)}}${sub}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right) = ${valueTeX(Dval)}`, x, y + 122, { size: 17, color: g }));
+  formulaTeX(meas, alpha).forEach((line, i) => o.push(tex(
+    i === 0 ? `\\displaystyle \\propto \\sum\\nolimits_{\\tau} ${line}` : line.startsWith("D =") ? `\\displaystyle ${line}` : line,
+    x + (i === 0 || line.startsWith("D =") ? 0 : 14),
+    y + 162 + i * (line.startsWith("D =") ? 46 : 32),
+    { size: i === 0 || line.startsWith("D =") ? 15 : 13, color: g }
+  )));
   return o;
 }
 function spreadPlot(sp, alpha, par, x, y, w, h) {
@@ -36661,13 +36931,13 @@ function countLegend(x, y, maxLog) {
   return o;
 }
 function balances(m, x, y, typePlural) {
-  const sum = (a) => {
+  const sum2 = (a) => {
     let s = 0;
     for (let i = 0; i < a.length; i++) s += a[i];
     return s;
   };
-  const c1 = sum(m.counts[0]), c2 = sum(m.counts[1]);
-  const N = m.types.length, N1 = sum(m.presence[0]), N2 = sum(m.presence[1]);
+  const c1 = sum2(m.counts[0]), c2 = sum2(m.counts[1]);
+  const N = m.types.length, N1 = sum2(m.presence[0]), N2 = sum2(m.presence[1]);
   let e1 = 0, e2 = 0;
   for (let i = 0; i < N; i++) {
     if (m.presence[0][i] && !m.presence[1][i]) e1++;
