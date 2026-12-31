@@ -248,7 +248,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
       const fill = `rgb(${grey},${grey},${grey})`;
       const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
       const lab = textTeX(trunc(m.types[k]));
-      if (excl) out.push(triangle(px + side * (7 + texWidth(lab, 15) + 10), yc, side, fill));
+      if (excl) out.push(triangle(px + side * (7 + texWidth(lab, 15) + 10), yc + 5 - XMID * 15, side, fill));
       out.push(tex(lab, px + side * 7, yc + 5, { size: 15, anchor: side < 0 ? 'end' : 'start', color: fill, attrs: `class="label" data-k="${k}"`, plain: trunc(m.types[k]) }));
     }
   }
@@ -288,7 +288,7 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   out.push(...balances(m, cx + 410, H - 82, typePlural));
 
   // ------------------------------------------------ list
-  out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === 'split'));
+  out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === 'split', H - 82 + 2 * 26 + 7));
 
   out.push('</svg>');
   return out.join('\n');
@@ -297,6 +297,8 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
 // ---------------------------------------------------------------- contours
 
 const CONTOUR_STYLE = 'fill="none" stroke="#6b6b6b" stroke-width="0.7"';
+/** Through the band between the smallest nonzero p and p = 0 there is no data: contours cross it as straight dashed connectors. */
+const CONNECTOR_STYLE = CONTOUR_STYLE + ' stroke-dasharray="3 2.5"';
 
 function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, gap: number,
   X: (a: number, b: number) => number, Y: (a: number, b: number) => number): string[] {
@@ -313,16 +315,15 @@ function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, ga
       const c = (k / (n + 1)) * z;
       for (const side of [0, 1]) {
         const pt = (u: number, v: number) => (side === 0 ? `${X(u, v).toFixed(2)},${Y(u, v).toFixed(2)}` : `${X(v, u).toFixed(2)},${Y(v, u).toFixed(2)}`);
-        const pts = [pt(0, c), pt(z - c, z)];
-        if (Z !== undefined) pts.push(pt(Z, Z));
-        out.push(`<polyline points="${pts.join(' ')}" ${style}/>`);
+        out.push(`<polyline points="${pt(0, c)} ${pt(z - c, z)}" ${style}/>`);
+        if (Z !== undefined) out.push(`<polyline points="${pt(z - c, z)} ${pt(Z, Z)}" ${CONNECTOR_STYLE}/>`);
       }
     }
     return out;
   }
   const xBottom = axis.value(axis.nonzeroMaxD); // partner along the bottom edge of the finite part (largest rank, or smallest nonzero p)
   const style = CONTOUR_STYLE;
-  const dotted = CONTOUR_STYLE;   // one colour and line all the way, also through the exclusive-type band (Peter, 2026-12-31)
+  const dotted = CONNECTOR_STYLE; // same colour; straight dashed connector across the no-data band (Peter, 2026-12-31)
 
   for (let k = 1; k <= n; k++) {
     // level fixed where the contour meets the bottom edge of the finite part: at 0.1, 0.2, ..., 0.9 of its length
@@ -356,8 +357,9 @@ function contourPaths(meas: Measure, axis: AxisMap, alpha: number, n: number, ga
           if (!(xP >= 0)) continue;
           const dP = axis.depth(xP);
           if (dP > D) continue;
-          const inBand = axis.kind === 'probability' && xP > 0 && dP > axis.nonzeroMaxD;
-          push(inBand ? 'dots' : 'solid', pt(dF, dP));
+          // inside the band the exact contour is not drawn: the connector below goes straight to where it meets p = 0
+          if (axis.kind === 'probability' && xP > 0 && dP > axis.nonzeroMaxD) continue;
+          push('solid', pt(dF, dP));
         }
         if (axis.kind === 'probability' && a > 0) {
           // where the partner reaches p = 0 the contour runs straight across the zero zone to the axis
@@ -491,7 +493,6 @@ function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, 
     peaks.forEach((pk, k) => {
       const px = xp(pk.alpha);
       o.push(`<path d="M ${px - 4.5} ${yy + 33} L ${px + 4.5} ${yy + 33} L ${px} ${yy + 26} Z" fill="${PEAK_COLOR}"/>`);
-      o.push(tex(starTeX(sym, k, peaks.length), px, yy + 46, { size: 12, anchor: 'middle', color: PEAK_COLOR }));
     });
     const ax = xp(alpha);
     const at = peaks.findIndex(pk => Math.abs(pk.alpha - alpha) < 1e-9);
@@ -536,6 +537,7 @@ function spreadPlot(sp: SpreadCurve, alpha: number, par: Param, x: number, y: nu
     o.push(`<line x1="${x - 3}" y1="${py(t)}" x2="${x}" y2="${py(t)}" stroke="#333" stroke-width="0.6"/>`);
     o.push(tex(String(+t.toPrecision(3)), x - 5, py(t), { size: 10, anchor: 'end', valign: 'middle' }));
   }
+  sp.peaks.forEach(pk => { const q = px(pk.alpha); o.push(`<path d="M ${q - 4.5} ${y + h + 29} L ${q + 4.5} ${y + h + 29} L ${q} ${y + h + 22} Z" fill="${PEAK_COLOR}"/>`); });
   sp.peaks.forEach((pk, k) => {
     o.push(`<circle cx="${px(pk.alpha)}" cy="${py(pk.variance)}" r="3" fill="${PEAK_COLOR}"/>`);
     o.push(tex(starTeX(par.tex, k, sp.peaks.length), px(pk.alpha) + 5, py(pk.variance) - 5, { size: 12, color: PEAK_COLOR }));
@@ -544,7 +546,7 @@ function spreadPlot(sp: SpreadCurve, alpha: number, par: Param, x: number, y: nu
   o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="#000" stroke-width="0.8" stroke-opacity="0.6"/>`);
   if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="4" fill="#000"/>`);
   o.push(tex(`\\text{Variance of top-${sp.K} positions along contours}`, x + w / 2, y - 9, { size: 15, anchor: 'middle', color: COLORS.grey }));
-  o.push(tex(par.tex, x + w / 2, y + h + 32, { size: 13, anchor: 'middle' }));
+  o.push(tex(par.tex, x + w / 2, y + h + 44, { size: 13, anchor: 'middle' }));
   o.push('</g>');
   return o;
 }
@@ -605,7 +607,7 @@ function balances(m: Mixed, x: number, y: number, typePlural: string): string[] 
 }
 
 function contributionList(m: Mixed, div: Result, x1: ArrayLike<number>, x2: ArrayLike<number>, topN: number,
-  axisX: number, y0: number, trunc: (s: string) => string, split: boolean): string[] {
+  axisX: number, y0: number, trunc: (s: string) => string, split: boolean, bottomY: number): string[] {
   const o: string[] = [];
   const rows = Array.from(div.order.slice(0, topN));
   const maxV = Math.max(...rows.map(k => div.elements[k]));
@@ -641,11 +643,11 @@ function contributionList(m: Mixed, div: Result, x1: ArrayLike<number>, x2: Arra
     // exclusive types: a triangle on the outside of the word, pointing away from the centre line
     if (left) {
       o.push(tex(name, axisX - 3, y, { size: 15, anchor: 'end', plain: trunc(m.types[k]) }));
-      if (excl) o.push(triangle(axisX - 3 - nameW - 10, y - 5, -1, '#000'));
+      if (excl) o.push(triangle(axisX - 3 - nameW - 10, y - XMID * 15, -1, '#000'));
       o.push(tex(pair, axisX + 3, y, { size: 15, color: COLORS.grey }));
     } else {
       o.push(tex(name, axisX + 3, y, { size: 15, plain: trunc(m.types[k]) }));
-      if (excl) o.push(triangle(axisX + 3 + nameW + 10, y - 5, 1, '#000'));
+      if (excl) o.push(triangle(axisX + 3 + nameW + 10, y - XMID * 15, 1, '#000'));
       o.push(tex(pair, axisX - 3, y, { size: 15, anchor: 'end', color: COLORS.grey }));
     }
     o.push('</g>');
@@ -654,13 +656,15 @@ function contributionList(m: Mixed, div: Result, x1: ArrayLike<number>, x2: Arra
   let sL = 0, sR = 0;
   for (let k = 0; k < div.elements.length; k++) { if (x1[k] > x2[k]) sL += div.elements[k]; else sR += div.elements[k]; }
   const tot = sL + sR || 1;
-  const yLine = yTop + rows.length * rowH - 4, yHead = yLine + 26, yBar = yHead + 26;
+  const yLine = yTop + rows.length * rowH - 4, barH = 26;
+  // heading + bars (block 11 + 9 + barH tall) centred between the divider and the bottom of the figure's lowest row
+  const yHead = Math.round((yLine + bottomY) / 2 - (11 + 9 + barH) / 2 + 11), yBarTop = yHead + 9, yBar = yBarTop + barH / 2 + XMID * 15;
   o.push(`<line x1="${axisX - halfW}" y1="${yLine}" x2="${axisX + halfW}" y2="${yLine}" stroke="#000" stroke-width="0.8"/>`);
   o.push(tex('\\text{Share of the divergence from all types on each side}', axisX, yHead, { size: 15, anchor: 'middle' }));
   const wL = (sL / tot) * halfW, wR = (sR / tot) * halfW;
-  o.push(`<rect x="${axisX - wL}" y="${yBar - 14}" width="${wL}" height="17" fill="${split ? COLORS.sys1 : COLORS.bar}"/>`);
-  o.push(`<rect x="${axisX}" y="${yBar - 14}" width="${wR}" height="17" fill="${COLORS.bar}"/>`);
-  o.push(`<line x1="${axisX}" y1="${yBar - 16}" x2="${axisX}" y2="${yBar + 5}" stroke="#000" stroke-width="0.6"/>`);
+  o.push(`<rect x="${axisX - wL}" y="${yBarTop}" width="${wL}" height="${barH}" fill="${split ? COLORS.sys1 : COLORS.bar}"/>`);
+  o.push(`<rect x="${axisX}" y="${yBarTop}" width="${wR}" height="${barH}" fill="${COLORS.bar}"/>`);
+  o.push(`<line x1="${axisX}" y1="${yBarTop - 2}" x2="${axisX}" y2="${yBarTop + barH + 2}" stroke="#000" stroke-width="0.6"/>`);
   o.push(tex(`${(100 * sL / tot).toFixed(1)}\\%`, axisX - 3, yBar, { size: 15, anchor: 'end' }));
   o.push(tex(`${(100 * sR / tot).toFixed(1)}\\%`, axisX + 3, yBar, { size: 15 }));
   return o;
@@ -689,6 +693,9 @@ function spreadTies(ranks: ArrayLike<number>, counts: ArrayLike<number>, seed: n
 
 /** Max of a long array (spread syntax overflows the stack past ~10^5 elements). */
 function arrMax(a: ArrayLike<number>): number { let m = -Infinity; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m; }
+
+/** Height of the middle of lowercase letters (a, c, e) above the baseline, in em: half the x-height (0.43 em). */
+const XMID = 0.215;
 
 /** Solid triangle marking a type found in only one system: tip at (x, y), pointing left (dir -1) or right (1).
  *  Drawn as a path so both directions are the same shape (the font glyphs are not). */

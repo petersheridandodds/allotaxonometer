@@ -36592,7 +36592,7 @@ function allotaxonograph(m, settings) {
       const fill = `rgb(${grey},${grey},${grey})`;
       const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
       const lab = textTeX(trunc(m.types[k]));
-      if (excl) out.push(triangle(px + side * (7 + texWidth(lab, 15) + 10), yc, side, fill));
+      if (excl) out.push(triangle(px + side * (7 + texWidth(lab, 15) + 10), yc + 5 - XMID * 15, side, fill));
       out.push(tex(lab, px + side * 7, yc + 5, { size: 15, anchor: side < 0 ? "end" : "start", color: fill, attrs: `class="label" data-k="${k}"`, plain: trunc(m.types[k]) }));
     }
   }
@@ -36616,11 +36616,12 @@ function allotaxonograph(m, settings) {
   if (spread) out.push(...spreadPlot(spread, alpha, meas.param, cx + 252, top0 + 32, 228, 165));
   out.push(...countLegend(22, H - 330, maxLog));
   out.push(...balances(m, cx + 410, H - 82, typePlural));
-  out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === "split"));
+  out.push(...contributionList(m, div, x1, x2, S.topN, 1275, 20, trunc, S.background === "split", H - 82 + 2 * 26 + 7));
   out.push("</svg>");
   return out.join("\n");
 }
 var CONTOUR_STYLE = 'fill="none" stroke="#6b6b6b" stroke-width="0.7"';
+var CONNECTOR_STYLE = CONTOUR_STYLE + ' stroke-dasharray="3 2.5"';
 function contourPaths(meas, axis, alpha, n, gap, X, Y) {
   const turb = meas.id === "rtd" || meas.id === "ptd";
   const a = alpha;
@@ -36632,16 +36633,15 @@ function contourPaths(meas, axis, alpha, n, gap, X, Y) {
       const c = k / (n + 1) * z;
       for (const side of [0, 1]) {
         const pt = (u, v) => side === 0 ? `${X(u, v).toFixed(2)},${Y(u, v).toFixed(2)}` : `${X(v, u).toFixed(2)},${Y(v, u).toFixed(2)}`;
-        const pts = [pt(0, c), pt(z - c, z)];
-        if (Z !== void 0) pts.push(pt(Z, Z));
-        out.push(`<polyline points="${pts.join(" ")}" ${style2}/>`);
+        out.push(`<polyline points="${pt(0, c)} ${pt(z - c, z)}" ${style2}/>`);
+        if (Z !== void 0) out.push(`<polyline points="${pt(z - c, z)} ${pt(Z, Z)}" ${CONNECTOR_STYLE}/>`);
       }
     }
     return out;
   }
   const xBottom = axis.value(axis.nonzeroMaxD);
   const style = CONTOUR_STYLE;
-  const dotted = CONTOUR_STYLE;
+  const dotted = CONNECTOR_STYLE;
   for (let k = 1; k <= n; k++) {
     const dk = k / (n + 1) * axis.nonzeroMaxD;
     const T = meas.term(axis.value(dk), xBottom, a);
@@ -36679,8 +36679,8 @@ function contourPaths(meas, axis, alpha, n, gap, X, Y) {
           if (!(xP >= 0)) continue;
           const dP = axis.depth(xP);
           if (dP > D) continue;
-          const inBand = axis.kind === "probability" && xP > 0 && dP > axis.nonzeroMaxD;
-          push(inBand ? "dots" : "solid", pt(dF, dP));
+          if (axis.kind === "probability" && xP > 0 && dP > axis.nonzeroMaxD) continue;
+          push("solid", pt(dF, dP));
         }
         if (axis.kind === "probability" && a > 0) {
           const xF0 = zeroCrossing(meas, T, a);
@@ -36843,7 +36843,6 @@ function instrumentBlock(meas, alpha, Dval, x, y, peaks) {
     peaks.forEach((pk, k) => {
       const px = xp(pk.alpha);
       o.push(`<path d="M ${px - 4.5} ${yy + 33} L ${px + 4.5} ${yy + 33} L ${px} ${yy + 26} Z" fill="${PEAK_COLOR}"/>`);
-      o.push(tex(starTeX(sym, k, peaks.length), px, yy + 46, { size: 12, anchor: "middle", color: PEAK_COLOR }));
     });
     const ax = xp(alpha);
     const at = peaks.findIndex((pk) => Math.abs(pk.alpha - alpha) < 1e-9);
@@ -36891,6 +36890,10 @@ function spreadPlot(sp, alpha, par, x, y, w, h) {
     o.push(`<line x1="${x - 3}" y1="${py(t)}" x2="${x}" y2="${py(t)}" stroke="#333" stroke-width="0.6"/>`);
     o.push(tex(String(+t.toPrecision(3)), x - 5, py(t), { size: 10, anchor: "end", valign: "middle" }));
   }
+  sp.peaks.forEach((pk) => {
+    const q = px(pk.alpha);
+    o.push(`<path d="M ${q - 4.5} ${y + h + 29} L ${q + 4.5} ${y + h + 29} L ${q} ${y + h + 22} Z" fill="${PEAK_COLOR}"/>`);
+  });
   sp.peaks.forEach((pk, k) => {
     o.push(`<circle cx="${px(pk.alpha)}" cy="${py(pk.variance)}" r="3" fill="${PEAK_COLOR}"/>`);
     o.push(tex(starTeX(par.tex, k, sp.peaks.length), px(pk.alpha) + 5, py(pk.variance) - 5, { size: 12, color: PEAK_COLOR }));
@@ -36899,7 +36902,7 @@ function spreadPlot(sp, alpha, par, x, y, w, h) {
   o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="#000" stroke-width="0.8" stroke-opacity="0.6"/>`);
   if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="4" fill="#000"/>`);
   o.push(tex(`\\text{Variance of top-${sp.K} positions along contours}`, x + w / 2, y - 9, { size: 15, anchor: "middle", color: COLORS.grey }));
-  o.push(tex(par.tex, x + w / 2, y + h + 32, { size: 13, anchor: "middle" }));
+  o.push(tex(par.tex, x + w / 2, y + h + 44, { size: 13, anchor: "middle" }));
   o.push("</g>");
   return o;
 }
@@ -36960,7 +36963,7 @@ function balances(m, x, y, typePlural) {
   });
   return o;
 }
-function contributionList(m, div, x1, x2, topN, axisX, y0, trunc, split) {
+function contributionList(m, div, x1, x2, topN, axisX, y0, trunc, split, bottomY) {
   const o = [];
   const rows = Array.from(div.order.slice(0, topN));
   const maxV = Math.max(...rows.map((k) => div.elements[k]));
@@ -36994,11 +36997,11 @@ function contributionList(m, div, x1, x2, topN, axisX, y0, trunc, split) {
     o.push(`<rect x="${left ? axisX - w : axisX}" y="${y - 14}" width="${w}" height="17" fill="${split && left ? COLORS.sys1 : COLORS.bar}"/>`);
     if (left) {
       o.push(tex(name, axisX - 3, y, { size: 15, anchor: "end", plain: trunc(m.types[k]) }));
-      if (excl) o.push(triangle(axisX - 3 - nameW - 10, y - 5, -1, "#000"));
+      if (excl) o.push(triangle(axisX - 3 - nameW - 10, y - XMID * 15, -1, "#000"));
       o.push(tex(pair, axisX + 3, y, { size: 15, color: COLORS.grey }));
     } else {
       o.push(tex(name, axisX + 3, y, { size: 15, plain: trunc(m.types[k]) }));
-      if (excl) o.push(triangle(axisX + 3 + nameW + 10, y - 5, 1, "#000"));
+      if (excl) o.push(triangle(axisX + 3 + nameW + 10, y - XMID * 15, 1, "#000"));
       o.push(tex(pair, axisX - 3, y, { size: 15, anchor: "end", color: COLORS.grey }));
     }
     o.push("</g>");
@@ -37009,13 +37012,14 @@ function contributionList(m, div, x1, x2, topN, axisX, y0, trunc, split) {
     else sR += div.elements[k];
   }
   const tot = sL + sR || 1;
-  const yLine = yTop + rows.length * rowH - 4, yHead = yLine + 26, yBar = yHead + 26;
+  const yLine = yTop + rows.length * rowH - 4, barH = 26;
+  const yHead = Math.round((yLine + bottomY) / 2 - (11 + 9 + barH) / 2 + 11), yBarTop = yHead + 9, yBar = yBarTop + barH / 2 + XMID * 15;
   o.push(`<line x1="${axisX - halfW}" y1="${yLine}" x2="${axisX + halfW}" y2="${yLine}" stroke="#000" stroke-width="0.8"/>`);
   o.push(tex("\\text{Share of the divergence from all types on each side}", axisX, yHead, { size: 15, anchor: "middle" }));
   const wL = sL / tot * halfW, wR = sR / tot * halfW;
-  o.push(`<rect x="${axisX - wL}" y="${yBar - 14}" width="${wL}" height="17" fill="${split ? COLORS.sys1 : COLORS.bar}"/>`);
-  o.push(`<rect x="${axisX}" y="${yBar - 14}" width="${wR}" height="17" fill="${COLORS.bar}"/>`);
-  o.push(`<line x1="${axisX}" y1="${yBar - 16}" x2="${axisX}" y2="${yBar + 5}" stroke="#000" stroke-width="0.6"/>`);
+  o.push(`<rect x="${axisX - wL}" y="${yBarTop}" width="${wL}" height="${barH}" fill="${split ? COLORS.sys1 : COLORS.bar}"/>`);
+  o.push(`<rect x="${axisX}" y="${yBarTop}" width="${wR}" height="${barH}" fill="${COLORS.bar}"/>`);
+  o.push(`<line x1="${axisX}" y1="${yBarTop - 2}" x2="${axisX}" y2="${yBarTop + barH + 2}" stroke="#000" stroke-width="0.6"/>`);
   o.push(tex(`${(100 * sL / tot).toFixed(1)}\\%`, axisX - 3, yBar, { size: 15, anchor: "end" }));
   o.push(tex(`${(100 * sR / tot).toFixed(1)}\\%`, axisX + 3, yBar, { size: 15 }));
   return o;
@@ -37058,6 +37062,7 @@ function arrMax(a) {
   for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i];
   return m;
 }
+var XMID = 0.215;
 function triangle(x, y, dir, fill) {
   return `<path d="M ${x.toFixed(1)} ${y.toFixed(1)} L ${(x - dir * 7).toFixed(1)} ${(y - 4.2).toFixed(1)} L ${(x - dir * 7).toFixed(1)} ${(y + 4.2).toFixed(1)} Z" fill="${fill}"/>`;
 }
