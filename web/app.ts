@@ -304,7 +304,7 @@ let dragging: string | null = null;
 function alphaFromPointer(g: SVGGElement, ev: PointerEvent) {
   const svg = g.ownerSVGElement!, pt = svg.createSVGPoint();
   pt.x = ev.clientX; pt.y = ev.clientY;
-  const u = pt.matrixTransform(svg.getScreenCTM()!.inverse());
+  const u = pt.matrixTransform(g.getScreenCTM()!.inverse());   // the dial's own coordinates (phones scale it)
   const w = +g.dataset.w!, p = paramOf(measureSel.value);
   const t = Math.max(0, Math.min(1, (u.x - +g.dataset.x0!) / w));
   const near = (a: number) => Math.abs(p.pos(a) - t);

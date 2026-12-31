@@ -221,10 +221,14 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   // tall layout (phones): the map part alone (x < 1020), then the list below it, centred and enlarged
   const tall = settings.layout === 'tall', LS = settings.listScale ?? 1.6;
   const listTop = 20, listBottom = H - 82 + 2 * 26 + 7;
-  const WW = tall ? 1020 : W, HH = tall ? H + Math.ceil((listBottom - listTop) * LS) + 30 : H;
+  // phones: the instrument, its equation and the combined alpha control + variance curve go in a band above the map
+  const header = tall ? phoneHeader(meas, alpha, div.D, spread, 1020) : { o: [] as string[], h: 0 };
+  const hdr = header.h;
+  const WW = tall ? 1020 : W, HH = tall ? hdr + H + Math.ceil((listBottom - listTop) * LS) + 30 : H;
   const out: string[] = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WW} ${HH}" width="${WW}" height="${HH}" font-family="${esc(S.font)}">`);
   out.push(`<rect width="${WW}" height="${HH}" fill="${COLORS.bg}"/>`);
+  if (tall) { out.push(...header.o, `<g transform="translate(0,${hdr})">`); const mp = mapPoint!; mapPoint = k => { const q = mp(k); return { ...q, y: q.y + hdr }; }; }
 
   // backgrounds. For probabilities the corner below both p = 0 lines holds no data and is left out.
   const Z = axis.zeroD;
@@ -352,10 +356,10 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   out.push(tex(`\\Omega_{2}\\text{: }${textTeX(S.system2Name)}`, cx + 12, top0 - 14, { size: 19, anchor: 'start' }));
 
   // instrument, alpha dial, divergence
-  out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30, spread ? spread.peaks : []));
+  if (!tall) out.push(...instrumentBlock(meas, alpha, div.D, 18, top0 + 30, spread ? spread.peaks : []));
 
   // spread plot (top right of the diamond, where the Matlab had its contour inset)
-  if (spread) out.push(...spreadPlot(spread, alpha, meas.param!, cx + 252, top0 + 32, 228, 165));
+  if (spread && !tall) out.push(...spreadPlot(spread, alpha, meas.param!, cx + 252, top0 + 32, 228, 165));
 
   // counts legend
   out.push(...countLegend(22, Math.max(H - 330, (marks.leftY ?? -Infinity) + 36), maxLog));
@@ -364,8 +368,8 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   if (!tall) out.push(...balances(m, cx + 410, H - 82, typePlural));   // phones: no balance bars (Peter 2026-12-31)
 
   // ------------------------------------------------ list
-  if (tall) out.push(`<line x1="40" y1="${H + 4}" x2="${WW - 40}" y2="${H + 4}" stroke="${COLORS.faint}" stroke-width="1"/>`,
-    `<g transform="translate(${WW / 2 - 1275 * LS},${H + 10 - listTop * LS}) scale(${LS})">`);
+  if (tall) out.push('</g>', `<line x1="40" y1="${hdr + H + 4}" x2="${WW - 40}" y2="${hdr + H + 4}" stroke="${COLORS.faint}" stroke-width="1"/>`,
+    `<g transform="translate(${WW / 2 - 1275 * LS},${hdr + H + 10 - listTop * LS}) scale(${LS})">`);
   if (Number.isFinite(div.D)) out.push(...contributionList(m, div, x1, x2, S.topN, 1275, listTop, trunc, S.background === 'split', listBottom));
   else out.push(...infiniteNote(meas, alpha, m, 1275, listTop, listBottom));
   if (tall) out.push('</g>');
@@ -602,11 +606,11 @@ function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, 
     const at = peaks.findIndex(pk => Math.abs(pk.alpha - alpha) < 1e-9);
     o.push(`<path d="M ${ax - 6} ${yy - 14} L ${ax + 6} ${yy - 14} L ${ax} ${yy - 5} Z" fill="${at >= 0 ? PEAK_COLOR : COLORS.ink}"/>`);
     // tuned to a peak: "alpha_{*,k} = 0.74" alone, in the peak colour
-    o.push(tex(`${at >= 0 ? starTeX(sym, at, peaks.length) : sym} = ${alphaTeX(alpha)}`, ax, yy - 19,
+    o.push(tex(`${at >= 0 ? starTeX(sym, at, peaks.length) : sym} = ${at >= 0 ? alpha.toFixed(2) : alphaTeX(alpha)}`, ax, yy - 19,
       { size: 15, anchor: 'middle', color: at >= 0 ? PEAK_COLOR : COLORS.ink }));
     o.push('</g>');
   }
-  const sub = par ? `_{${alphaTeX(alpha)}}` : '';
+  const sub = par ? `_{${isPeak(alpha, peaks) ? alpha.toFixed(2) : alphaTeX(alpha)}}` : '';
   o.push(tex(`D^{${symbolTeX(meas.symbol)}}${sub}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right) = ${valueTeX(Dval)}`, x, y + 122, { size: 17, color: g }));
   formulaTeX(meas, alpha).forEach((line, i) =>
     o.push(tex(i === 0 ? `\\displaystyle \\propto \\sum\\nolimits_{\\tau} ${line}` : line.startsWith('D =') ? `\\displaystyle ${line}` : line,
@@ -614,9 +618,42 @@ function instrumentBlock(meas: Measure, alpha: number, Dval: number, x: number, 
   return o;
 }
 
+/** alpha star is always written to two decimal places (Peter 2026-12-31) */
+const isPeak = (a: number, peaks: { alpha: number }[]) => peaks.some(pk => Math.abs(pk.alpha - a) < 1e-9);
+
+/** Phones: instrument name, D and its formula centred, then the variance curve as the alpha control (tunable). */
+function phoneHeader(meas: Measure, alpha: number, Dval: number, spread: SpreadCurve | null, W: number): { o: string[]; h: number } {
+  const o: string[] = [], g = COLORS.grey, cx = W / 2, par = meas.param, peaks = spread ? spread.peaks : [];
+  let y = 44;
+  const suffix = measureLabel(meas, alphaLabel).slice(meas.name.length);
+  o.push(tex(`\\text{Instrument: }${prose(meas.name, true)}${prose(suffix)}`, cx, y, { size: 26, anchor: 'middle', color: g, plain: 'Instrument: ' + measureLabel(meas, alphaLabel) }));
+  y += 58;
+  const sub = par ? `_{${isPeak(alpha, peaks) ? alpha.toFixed(2) : alphaTeX(alpha)}}` : '';
+  o.push(tex(`D^{${symbolTeX(meas.symbol)}}${sub}\\left(\\Omega_{1} \\,\\|\\, \\Omega_{2}\\right) = ${valueTeX(Dval)}`, cx, y, { size: 30, anchor: 'middle' }));
+  formulaTeX(meas, alpha).forEach((line, i) => {
+    const big = i === 0 || line.startsWith('D =');
+    y += big ? 66 : 44;
+    o.push(tex(i === 0 ? `\\displaystyle \\propto \\sum\\nolimits_{\\tau} ${line}` : big ? `\\displaystyle ${line}` : line, cx, y, { size: big ? 26 : 20, anchor: 'middle', color: g }));
+  });
+  y += 40;
+  if (par && spread) {
+    const pw = 800, ph = 210, f = 1.8;
+    y += 100;
+    o.push(...spreadPlot(spread, alpha, par, cx - pw / 2 + 20, y, pw, ph, f, true));
+    y += ph + 70;
+  } else if (par) {
+    // no curve (yet): the plain dial, enlarged
+    const o2 = instrumentBlock(meas, alpha, Dval, 0, 0, []);
+    o.push(`<g transform="translate(${cx - 1.8 * DIAL.width / 2},${y - 30}) scale(1.8)">`, ...o2.slice(1, o2.findIndex(t => t === '</g>') + 1), '</g>');
+    y += 140;
+  }
+  o.push(`<line x1="40" y1="${y}" x2="${W - 40}" y2="${y}" stroke="${COLORS.faint}" stroke-width="1"/>`);
+  return { o, h: y + 10 };
+}
+
 /** Variance of the top-K types' positions along their contour against the parameter, on the dial's scale,
  *  with the current value marked; 10% headroom above the highest point. */
-function spreadPlot(sp: SpreadCurve, alpha: number, par: Param, x: number, y: number, w: number, h: number): string[] {
+function spreadPlot(sp: SpreadCurve, alpha: number, par: Param, x: number, y: number, w: number, h: number, f = 1, phone = false): string[] {
   const o: string[] = [];
   const px = (a: number) => x + par.pos(a) * w;
   const pts = sp.alphas.map((a, i) => [a, sp.variance[i]]).filter(([, v]) => Number.isFinite(v));
@@ -633,24 +670,34 @@ function spreadPlot(sp: SpreadCurve, alpha: number, par: Param, x: number, y: nu
   }
   for (const t of par.marks) {
     const inside = t >= par.lo - 1e-9 && t <= par.hi + 1e-9;
-    o.push(`<line x1="${px(t)}" y1="${y + h}" x2="${px(t)}" y2="${y + h + 4}" stroke="${inside ? COLORS.axis : COLORS.faint}" stroke-width="0.7"/>`);
-    o.push(tex(alphaTeX(t), px(t), y + h + 15, { size: 11, anchor: 'middle', color: inside ? COLORS.ink : COLORS.faint2 }));
+    o.push(`<line x1="${px(t)}" y1="${y + h}" x2="${px(t)}" y2="${y + h + 4 * f}" stroke="${inside ? COLORS.axis : COLORS.faint}" stroke-width="0.7"/>`);
+    o.push(tex(alphaTeX(t), px(t), y + h + 15 * f, { size: 11 * f, anchor: 'middle', color: inside ? COLORS.ink : COLORS.faint2 }));
   }
   const step = niceStep(yMax / 3);
   for (let t = 0; t <= yMax + 1e-12; t += step) {
     o.push(`<line x1="${x - 3}" y1="${py(t)}" x2="${x}" y2="${py(t)}" stroke="${COLORS.axis}" stroke-width="0.6"/>`);
-    o.push(tex(String(+t.toPrecision(3)), x - 5, py(t), { size: 10, anchor: 'end', valign: 'middle' }));
+    o.push(tex(String(+t.toPrecision(3)), x - 5 * f, py(t), { size: 10 * f, anchor: 'end', valign: 'middle' }));
   }
-  sp.peaks.forEach(pk => { const q = px(pk.alpha); o.push(`<path d="M ${q - 4.5} ${y + h + 29} L ${q + 4.5} ${y + h + 29} L ${q} ${y + h + 22} Z" fill="${PEAK_COLOR}"/>`); });
+  sp.peaks.forEach(pk => { const q = px(pk.alpha); o.push(`<path d="M ${q - 4.5} ${y + h + 29 * f} L ${q + 4.5} ${y + h + 29 * f} L ${q} ${y + h + 22 * f} Z" fill="${PEAK_COLOR}"/>`); });
   sp.peaks.forEach((pk, k) => {
-    o.push(`<circle cx="${px(pk.alpha)}" cy="${py(pk.variance)}" r="3" fill="${PEAK_COLOR}"/>`);
-    o.push(tex(starTeX(par.tex, k, sp.peaks.length), px(pk.alpha) + 5, py(pk.variance) - 5, { size: 12, color: PEAK_COLOR }));
+    o.push(`<circle cx="${px(pk.alpha)}" cy="${py(pk.variance)}" r="${3 * f}" fill="${PEAK_COLOR}"/>`);
+    o.push(tex(starTeX(par.tex, k, sp.peaks.length), px(pk.alpha) + 5, py(pk.variance) - 5, { size: 12 * f, color: PEAK_COLOR }));
   });
   const cur = alpha === Infinity ? sp.varianceInfinity : interp(sp.alphas, sp.variance, alpha);
   o.push(`<line x1="${px(alpha)}" y1="${y}" x2="${px(alpha)}" y2="${y + h}" stroke="${COLORS.ink}" stroke-width="0.8" stroke-opacity="0.6"/>`);
-  if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="4" fill="${COLORS.ink}"/>`);
-  o.push(tex(`\\text{Variance of top-${sp.K} positions along contours}`, x + w / 2, y - 9, { size: 15, anchor: 'middle', color: COLORS.grey }));
-  o.push(tex(par.tex, x + w / 2, y + h + 44, { size: 13, anchor: 'middle' }));
+  if (cur !== null && Number.isFinite(cur)) o.push(`<circle cx="${px(alpha)}" cy="${py(cur)}" r="${4 * f}" fill="${COLORS.ink}"/>`);
+  if (phone) {
+    // the plot is the control: the current value written above its line, the hit area widened for fingers
+    const at = sp.peaks.findIndex(pk => Math.abs(pk.alpha - alpha) < 1e-9);
+    const col = at >= 0 ? PEAK_COLOR : COLORS.ink, ax = px(alpha);
+    o.push(`<path d="M ${ax - 9} ${y - 14} L ${ax + 9} ${y - 14} L ${ax} ${y - 2} Z" fill="${col}"/>`);
+    o.push(tex(`${at >= 0 ? starTeX(par.tex, at, sp.peaks.length) : par.tex} = ${at >= 0 ? alpha.toFixed(2) : alphaTeX(alpha)}`, Math.min(x + w - 60, Math.max(x + 60, ax)), y - 22, { size: 26, anchor: 'middle', color: col }));
+    o.push(`<rect x="${x - 20}" y="${y - 60}" width="${w + 40}" height="${h + 110}" fill="transparent"/>`);
+    o.push(tex(`\\text{Variance of top-${sp.K} positions along contours}`, x + w / 2, y - 66, { size: 20, anchor: 'middle', color: COLORS.grey }));
+  } else {
+    o.push(tex(`\\text{Variance of top-${sp.K} positions along contours}`, x + w / 2, y - 9, { size: 15, anchor: 'middle', color: COLORS.grey }));
+    o.push(tex(par.tex, x + w / 2, y + h + 44, { size: 13, anchor: 'middle' }));
+  }
   o.push('</g>');
   return o;
 }
