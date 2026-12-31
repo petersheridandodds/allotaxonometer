@@ -22,7 +22,7 @@ const fmtAlpha = (a: number) => {
 function gcd(a: number, b: number): number { return b ? gcd(b, a % b) : Math.abs(a); }
 
 interface Example { id: string; group: string; title: string; systems: [string, string]; type: string; types: string; nTypes: number; spread: Record<string, any> }
-interface State { m: Mixed; names: [string, string]; typeName: string; typePlural: string; tie: Float64Array; spread: Map<string, SpreadCurve | false>; pre?: Record<string, any> }
+interface State { top40?: number; m: Mixed; names: [string, string]; typeName: string; typePlural: string; tie: Float64Array; spread: Map<string, SpreadCurve | false>; pre?: Record<string, any> }
 let state: State | null = null;
 let examples: Example[] = [];
 let alpha = 1 / 3;
@@ -118,6 +118,7 @@ function tieKeys(types: string[]): Float64Array {
 function load(s1: System, s2: System, names: [string, string], typeName: string, typePlural: string, pre?: Record<string, any>) {
   const m = combine(s1, s2);
   state = { m, names, typeName, typePlural, tie: tieKeys(m.types), spread: new Map(), pre };
+  elCache = null;
   const dl = $('types'); dl.innerHTML = '';
   const order = m.types.map((t, i) => [t, m.counts[0][i] + m.counts[1][i]] as const).sort((a, b) => b[1] - a[1]).slice(0, 2000);
   for (const [t] of order) dl.appendChild(new Option(t));
@@ -190,7 +191,9 @@ function elements() {
   const key = measureSel.value + '|' + alpha;
   if (!elCache || elCache.key !== key) {
     const meas = measureById(measureSel.value);
-    elCache = { key, el: compute(meas, state!.m, meas.tunable ? alpha : 1).elements };
+    const r = compute(meas, state!.m, meas.tunable ? alpha : 1);
+    elCache = { key, el: r.elements };
+    state!.top40 = r.elements[r.order[Math.min(39, r.order.length - 1)]];
   }
   return elCache.el;
 }
@@ -202,10 +205,16 @@ fig.addEventListener('mousemove', ev => {
     const el = elements(), tie = state!.tie;
     // largest contributions first; equal contributions (tied ranks or counts) in a fixed random order
     ks.sort((a, b) => el[b] - el[a] || tie[a] - tie[b]);
-    tip.innerHTML = `<div class="cap">${ks.length.toLocaleString()} ${ks.length > 1 ? state!.typePlural : state!.typeName} in this cell${ks.length > 10 ? ', 10 shown' : ''}</div><table>${TABLE_HEAD(state!.typeName, true)}<tbody>${ks.slice(0, 10).map(k => describe(k, el)).join('')}</tbody></table>${ks.length > 10 ? `<div style="color:#6b6b6b">… and ${(ks.length - 10).toLocaleString()} more</div>` : ''}`;
+    let share = 0; for (const k of ks) share += el[k];
+    const cut = state!.top40 ?? 0;
+    const note = ks.every(k => el[k] < cut)
+      ? `<div class="note2">Together these make up ${(100 * share).toPrecision(2)}% of the divergence; none is in the top 40.</div>`
+      : `<div class="note2">Together these make up ${(100 * share).toPrecision(2)}% of the divergence.</div>`;
+    tip.innerHTML = `<div class="cap">${ks.length.toLocaleString()} ${ks.length > 1 ? state!.typePlural : state!.typeName} in this cell${ks.length > 10 ? ', 10 shown' : ''}</div><table>${TABLE_HEAD(state!.typeName, true)}<tbody>${ks.slice(0, 10).map(k => describe(k, el)).join('')}</tbody></table>${ks.length > 10 ? `<div style="color:#6b6b6b">… and ${(ks.length - 10).toLocaleString()} more</div>` : ''}${note}`;
     tip.style.display = 'block';
     tip.style.left = Math.min(ev.clientX + 14, innerWidth - 570) + 'px';
-    tip.style.top = ev.clientY + 14 + 'px';
+    const h = tip.offsetHeight;
+    tip.style.top = (ev.clientY + 14 + h > innerHeight ? Math.max(4, ev.clientY - 14 - h) : ev.clientY + 14) + 'px';
   } else tip.style.display = 'none';
 });
 fig.addEventListener('mouseleave', () => { tip.style.display = 'none'; });

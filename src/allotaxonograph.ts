@@ -19,7 +19,8 @@ export interface Settings {
   binWidth?: number;          // rotated log10 height of label bins (Matlab: 0.15)
   nContours?: number;         // lines per side; they split each bottom axis evenly (Peter: 9)
   contourCenterGap?: number;  // contours stop this far (rotated log10) from the center line (Matlab: 0.1)
-  min2zero?: number;          // log10 gap from smallest nonzero p to the zero line (Matlab: 0.75)
+  min2zero?: number;          // log10 gap from smallest nonzero p to the zero line (Matlab: 0.75); default scales with the range
+  labelFade?: number;         // lightest grey for map labels (Matlab: 0.65)
   topN?: number;              // rows in the list (Matlab: 40)
   maxLabelLength?: number;    // truncate labels (Matlab: 20)
   font?: string;
@@ -123,7 +124,7 @@ const cellColor = (count: number, maxLog = 5) => magma(1 - 0.92 * Math.min(1, Ma
 export function allotaxonograph(m: Mixed, settings: Settings): string {
   const S = {
     typeName: 'type', cellLength: 1 / 15, binWidth: 0.15, nContours: 9, contourCenterGap: 0.1,
-    min2zero: 0.75, topN: 40, maxLabelLength: 20, font: "'Latin Modern Roman', 'CMU Serif', 'Computer Modern', serif",
+    labelFade: 0.85, topN: 40, maxLabelLength: 20, font: "'Latin Modern Roman', 'CMU Serif', 'Computer Modern', serif",
     background: 'split' as 'split' | 'blue', randomizeTies: false, seed: 1,
     ...settings,
   };
@@ -138,7 +139,9 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
   else {
     let pMax = 0, pMin = Infinity;
     for (let i = 0; i < N; i++) for (const p of [x1[i], x2[i]]) { if (p > pMax) pMax = p; if (p > 0 && p < pMin) pMin = p; }
-    axis = probabilityAxis(pMax, pMin, S.min2zero);
+    // exclusive-type band: Matlab's 0.75 decades for wide ranges, down to half that for narrow ones
+    const range = Math.log10(pMax / pMin);
+    axis = probabilityAxis(pMax, pMin, S.min2zero ?? Math.min(0.75, Math.max(0.375, range / 8)));
   }
   const div: Result = compute(meas, m, alpha);
   const totals: [number, number] = [m.counts[0].reduce((a, b) => a + b, 0), m.counts[1].reduce((a, b) => a + b, 0)];
@@ -229,8 +232,13 @@ export function allotaxonograph(m: Mixed, settings: Settings): string {
     const yc = top0 + (b + 0.5) * S.binWidth * s;
     for (const [k, side] of [[e.left, -1], [e.right, 1]] as const) {
       if (k < 0) continue;
-      const grey = Math.round(255 * (1 - el[k] / maxEl) * 0.65);
-      out.push(`<text class="label" data-k="${k}" x="${(X(d1[k], d2[k]) + side * 7).toFixed(1)}" y="${(yc + 5).toFixed(1)}" font-size="15" text-anchor="${side < 0 ? 'end' : 'start'}" fill="rgb(${grey},${grey},${grey})">${esc(trunc(m.types[k]))}</text>`);
+      // Matlab: grey level (1 - delta / max delta)(1 - 0.35); here the lightest labels go further, to 0.85, so
+      // labels of types that barely contribute (often the bottom ones) fade out
+      const grey = Math.round(255 * (1 - el[k] / maxEl) * S.labelFade);
+      const fill = `rgb(${grey},${grey},${grey})`;
+      const px = X(d1[k], d2[k]), excl = !m.presence[side < 0 ? 1 : 0][k];
+      if (excl) out.push(triangle(px + side * 13, yc, side, fill));
+      out.push(`<text class="label" data-k="${k}" x="${(px + side * (excl ? 16 : 7)).toFixed(1)}" y="${(yc + 5).toFixed(1)}" font-size="15" text-anchor="${side < 0 ? 'end' : 'start'}" fill="${fill}">${esc(trunc(m.types[k]))}</text>`);
     }
   }
 
@@ -537,17 +545,19 @@ function contributionList(m: Mixed, div: Result, x1: ArrayLike<number>, x2: Arra
     const y = yTop + i * rowH;
     const w = pct(div.elements[k]) * scale;
     const left = x1[k] > x2[k];
-    const excl = (m.presence[0][k] && !m.presence[1][k]) ? '◂' : (m.presence[1][k] && !m.presence[0][k]) ? '▸' : '';
+    const excl = !m.presence[left ? 1 : 0][k];
     const name = esc(trunc(m.types[k]));
     const pair = `${r(m.ranks[0][k])}⇌${r(m.ranks[1][k])}`;
     o.push(`<g class="row" data-k="${k}">`);
     o.push(`<rect class="hit" x="${axisX - 252}" y="${y - 16}" width="504" height="${rowH + 1}" fill="transparent"/>`);
     o.push(`<rect x="${left ? axisX - w : axisX}" y="${y - 14}" width="${w}" height="17" fill="${split && left ? COLORS.sys1 : COLORS.bar}"/>`);
     if (left) {
-      o.push(`<text x="${axisX - 3}" y="${y}" font-size="15" text-anchor="end">${excl}${name}</text>`);
+      if (excl) o.push(triangle(axisX - 11, y - 5, -1, '#000'));
+      o.push(`<text x="${axisX - (excl ? 14 : 3)}" y="${y}" font-size="15" text-anchor="end">${name}</text>`);
       o.push(`<text x="${axisX + 3}" y="${y}" font-size="15" fill="${COLORS.grey}">${pair}</text>`);
     } else {
-      o.push(`<text x="${axisX + 3}" y="${y}" font-size="15">${name}${excl}</text>`);
+      if (excl) o.push(triangle(axisX + 11, y - 5, 1, '#000'));
+      o.push(`<text x="${axisX + (excl ? 14 : 3)}" y="${y}" font-size="15">${name}</text>`);
       o.push(`<text x="${axisX - 3}" y="${y}" font-size="15" text-anchor="end" fill="${COLORS.grey}">${pair}</text>`);
     }
     o.push('</g>');
@@ -579,3 +589,9 @@ function spreadTies(ranks: ArrayLike<number>, counts: ArrayLike<number>, seed: n
 
 /** Max of a long array (spread syntax overflows the stack past ~10^5 elements). */
 function arrMax(a: ArrayLike<number>): number { let m = -Infinity; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m; }
+
+/** Solid triangle marking a type found in only one system: tip at (x, y), pointing left (dir -1) or right (1).
+ *  Drawn as a path so both directions are the same shape (the font glyphs are not). */
+function triangle(x: number, y: number, dir: number, fill: string): string {
+  return `<path d="M ${x.toFixed(1)} ${y.toFixed(1)} L ${(x - dir * 7).toFixed(1)} ${(y - 4.2).toFixed(1)} L ${(x - dir * 7).toFixed(1)} ${(y + 4.2).toFixed(1)} Z" fill="${fill}"/>`;
+}
