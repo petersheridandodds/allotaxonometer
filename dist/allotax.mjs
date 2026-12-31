@@ -36683,6 +36683,15 @@ var GREEK = {
   "\u2248": "\\approx",
   "=": "="
 };
+var ACCENT = {
+  "\xE9": ["acute", "e"],
+  "\xE8": ["grave", "e"],
+  "\xE1": ["acute", "a"],
+  "\xF3": ["acute", "o"],
+  "\xF6": ["ddot", "o"],
+  "\xFC": ["ddot", "u"],
+  "\xE4": ["ddot", "a"]
+};
 function prose(s, bold = false) {
   let out = "", run = "";
   const flush = () => {
@@ -36693,6 +36702,10 @@ function prose(s, bold = false) {
     if (c === "\xF8") {
       flush();
       out += bold ? "{\\rlap{\\kern0.06em\\raise0.05ex{\\small\\boldsymbol /}}\\textbf{o}}" : "{\\rlap{\\kern0.07em\\raise0.06ex{\\scriptsize /}}\\text{o}}";
+    } else if (ACCENT[c]) {
+      flush();
+      const [acc, base] = ACCENT[c];
+      out += bold ? `{\\boldsymbol{\\${acc}{\\textbf{${base}}}}}` : `{\\${acc}{\\text{${base}}}}`;
     } else if (GREEK[c] && c !== "\u2212") {
       flush();
       out += bold && /[αβχδΩ]/.test(c) ? `\\boldsymbol{${GREEK[c]}}` : `{${GREEK[c]}}`;

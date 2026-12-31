@@ -87,6 +87,11 @@ const GREEK: Record<string, string> = {
   'α': '\\alpha', 'β': '\\beta', 'χ': '\\chi', 'δ': '\\delta', 'Ω': '\\Omega', '∞': '\\infty', '²': '^{2}', '∗': '_{\\ast}', '−': '-', '≈': '\\approx', '=': '=',
 };
 
+const ACCENT: Record<string, [string, string]> = {
+  'é': ['acute', 'e'], 'è': ['grave', 'e'], 'á': ['acute', 'a'], 'ó': ['acute', 'o'],
+  'ö': ['ddot', 'o'], 'ü': ['ddot', 'u'], 'ä': ['ddot', 'a'],
+};
+
 /** Plain prose with the odd Greek letter (an instrument's name, a note) as TeX: text runs in \text{...}, Greek as math.
  *  bold: \textbf runs and \boldsymbol Greek. */
 export function prose(s: string, bold = false): string {
@@ -95,6 +100,8 @@ export function prose(s: string, bold = false): string {
   for (const c of s) {
     // MathJax's fonts have no ø (it falls back with a wrong width): build it from o and a slash.
     if (c === 'ø') { flush(); out += bold ? '{\\rlap{\\kern0.06em\\raise0.05ex{\\small\\boldsymbol /}}\\textbf{o}}' : '{\\rlap{\\kern0.07em\\raise0.06ex{\\scriptsize /}}\\text{o}}'; }
+    // nor accented letters (é in Rényi): a fallback glyph of unknown width leaves a gap. Put the accent on the plain letter.
+    else if (ACCENT[c]) { flush(); const [acc, base] = ACCENT[c]; out += bold ? `{\\boldsymbol{\\${acc}{\\textbf{${base}}}}}` : `{\\${acc}{\\text{${base}}}}`; }
     else if (GREEK[c] && c !== '−') { flush(); out += bold && /[αβχδΩ]/.test(c) ? `\\boldsymbol{${GREEK[c]}}` : `{${GREEK[c]}}`; }
     else run += c;
   }

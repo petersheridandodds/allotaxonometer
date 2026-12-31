@@ -42,6 +42,17 @@ let alpha = 1 / 3;
   // a note at the top: what the burst means
   const note = new Option('Note: 💥 means the divergence is infinite if a type is in one system only', ''); note.disabled = true;
   measureSel.insertBefore(note, measureSel.firstChild);
+  // each fixed-α group starts with PTD at that α (value ptd@α: picks the tunable PTD and sets α)
+  const ptd = measureById('ptd');
+  for (const [k, g] of groups) {
+    const a = k.match(/^α [=≈] (.+)$/)?.[1];
+    if (!a) continue;
+    const v = a === '∞' ? Infinity : a.includes('/') ? +a.split('/')[0] / +a.split('/')[1] : +a;
+    if (!(v >= ptd.param!.lo && v <= ptd.param!.hi) || [...g.children].some(o => (o as HTMLOptionElement).value.startsWith('ptd@'))) continue;
+    g.insertBefore(new Option(`${ptd.name} (α=${a})`, `ptd@${v}`), g.firstChild);
+  }
+  // dividers: under the note and before each group
+  for (const g of groups.values()) measureSel.insertBefore(document.createElement('hr'), g);
   measureSel.value = 'ptd';
 }
 
@@ -263,7 +274,12 @@ $('find').addEventListener('change', e => {
   status.innerHTML = `<table class="found">${TABLE_HEAD(state.typeName, true)}<tbody>${describe(k, elements())}</tbody></table>`;
 });
 
-measureSel.addEventListener('change', render);
+measureSel.addEventListener('change', () => {
+  // PTD at a group's α: switch to the tunable PTD with that α
+  const v = measureSel.value;
+  if (v.startsWith('ptd@')) { alpha = +v.slice(4); measureSel.value = 'ptd'; lastParam = paramOf('ptd'); }
+  render();
+});
 
 // the alpha scale at top left (and the variance plot) select alpha: click or drag along them.
 // Positions snap to the nearest stop, and to a scale-equalizing peak alpha_{*,k} within 12 px of it.
