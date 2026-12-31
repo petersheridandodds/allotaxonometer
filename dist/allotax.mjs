@@ -37632,7 +37632,7 @@ function infiniteNote(meas, alpha, m, x, yTop, yBottom) {
   const here = inf1 && inf2 ? `${t("Here ")}\\Omega_{1}${t(" has ")}${n(n1)}${t(" such types and ")}\\Omega_{2}${t(" has ")}${n(n2)}${t(".")}` : inf1 ? `${t("Here ")}\\Omega_{1}${t(" has ")}${n(n1)}${t(" such types.")}` : `${t("Here ")}\\Omega_{2}${t(" has ")}${n(n2)}${t(" such types.")}`;
   if (meas.asymmetric) lines.push([t("(It depends on which system comes first.)"), 18]);
   lines.push(["", 6], ["\\textbf{This is almost always the case for real systems.}", 22]);
-  lines.push(["", 12], [here, 21], ["", 12], [t("The map shows the finite part: types"), 18], [t("found in both systems, and their contours."), 18]);
+  lines.push(["", 12], [here, 21], ["", 12], [t("The map shows every type."), 18], [t(`The exclusive types sit in the shaded patch${inf1 && inf2 ? "es" : ""};`), 18], [t("the contours are for the types found in both systems."), 18]);
   const gap = (sz) => sz * 1.7;
   const hTot = lines.reduce((a, [, sz]) => a + gap(sz), 0);
   const burstH = 120;

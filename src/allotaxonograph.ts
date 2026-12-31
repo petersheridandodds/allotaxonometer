@@ -844,7 +844,7 @@ function infiniteNote(meas: Measure, alpha: number, m: Mixed, x: number, yTop: n
   // Peter 2026-12-31: emphatic. Nearly every real comparison has exclusive types (all 20 examples do: 12% to 97% of types)
   if (meas.asymmetric) lines.push([t('(It depends on which system comes first.)'), 18]);
   lines.push(['', 6], ['\\textbf{This is almost always the case for real systems.}', 22]);
-  lines.push(['', 12], [here, 21], ['', 12], [t('The map shows the finite part: types'), 18], [t('found in both systems, and their contours.'), 18]);
+  lines.push(['', 12], [here, 21], ['', 12], [t('The map shows every type.'), 18], [t(`The exclusive types sit in the shaded patch${inf1 && inf2 ? 'es' : ''};`), 18], [t('the contours are for the types found in both systems.'), 18]);
   const gap = (sz: number) => sz * 1.7;
   const hTot = lines.reduce((a, [, sz]) => a + gap(sz), 0);
   const burstH = 120;
