@@ -37478,8 +37478,7 @@ function infiniteNote(meas, alpha, m, x, yTop, yBottom) {
   const o = [];
   {
     const bx = x, by = y + burstH / 2 - 6;
-    o.push(...burst(bx, by, 1));
-    o.push(tex("\\boldsymbol{\\infty}\\textbf{!}", bx, by + 14, { size: 40, anchor: "middle", color: "#c0392b" }));
+    o.push(...burst(bx, by, 96));
     y += burstH;
   }
   for (const [l, sz] of lines) {
@@ -37488,20 +37487,8 @@ function infiniteNote(meas, alpha, m, x, yTop, yBottom) {
   }
   return o;
 }
-function burst(bx, by, k) {
-  const n = 14, R = 62 * k, r0 = 38 * k;
-  const pts = Array.from({ length: 2 * n }, (_, i) => {
-    const a = i / (2 * n) * 2 * Math.PI - Math.PI / 2 + (i % 4 === 1 ? 0.06 : 0), rr = i % 2 === 0 ? R * (i % 6 === 0 ? 1.12 : 1) : r0;
-    return `${(bx + rr * 1.35 * Math.cos(a)).toFixed(1)},${(by + rr * Math.sin(a)).toFixed(1)}`;
-  }).join(" ");
-  const inner = Array.from({ length: 2 * n }, (_, i) => {
-    const a = i / (2 * n) * 2 * Math.PI - Math.PI / 2 + Math.PI / (2 * n), rr = (i % 2 === 0 ? 40 : 27) * k;
-    return `${(bx + rr * 1.35 * Math.cos(a)).toFixed(1)},${(by + rr * Math.sin(a)).toFixed(1)}`;
-  }).join(" ");
-  return [
-    `<polygon points="${pts}" fill="#ffd23f" stroke="#e4572e" stroke-width="${(3 * Math.sqrt(k)).toFixed(2)}" stroke-linejoin="round"/>`,
-    `<polygon points="${inner}" fill="#fff3b0" stroke="none"/>`
-  ];
+function burst(bx, by, size) {
+  return [`<text x="${bx.toFixed(1)}" y="${(by + 0.36 * size).toFixed(1)}" font-size="${size}" text-anchor="middle" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">\u{1F4A5}</text>`];
 }
 var top0Of = (Y) => Y(0, 0);
 function exclusiveMarks(style, which, m, d1, d2, axis, L, s, X, Y) {
@@ -37546,7 +37533,7 @@ function exclusiveMarks(style, which, m, d1, d2, axis, L, s, X, Y) {
       const xe = x1 - dir * tt * Math.cos(th), ye = y - tt * Math.sin(th);
       over.push(`<line x1="${x1.toFixed(1)}" y1="${y.toFixed(1)}" x2="${xe.toFixed(1)}" y2="${ye.toFixed(1)}" stroke="${COLORS.ink}" stroke-width="1"/>`);
       over.push(tex(`\\textbf{types exclusive to }\\boldsymbol{\\Omega}_{\\boldsymbol{${side + 1}}}`, x1 + dir * 5, y + XMID * 18, { size: 18, anchor: side === 0 ? "end" : "start" }));
-      over.push(...burst(x1 + dir * (5 + 180 + 30), y - 3, 0.3));
+      over.push(...burst(x1 + dir * (5 + 180 + 22), y - 1, 30));
       if (side === 0) leftY = y;
     }
   }
