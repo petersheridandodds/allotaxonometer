@@ -786,7 +786,9 @@ function infiniteNote(meas: Measure, alpha: number, m: Mixed, x: number, yTop: n
   else lines.push([inf1 ? `\\Omega_{1}${t(' has types that do not appear in ')}\\Omega_{2}${t('.')}` : `\\Omega_{2}${t(' has types that do not appear in ')}\\Omega_{1}${t('.')}`, 21]);
   const here = inf1 && inf2 ? `${t('Here ')}\\Omega_{1}${t(' has ' )}${n(n1)}${t(' such types and ')}\\Omega_{2}${t(' has ')}${n(n2)}${t('.')}`
     : inf1 ? `${t('Here ')}\\Omega_{1}${t(' has ')}${n(n1)}${t(' such types.')}` : `${t('Here ')}\\Omega_{2}${t(' has ')}${n(n2)}${t(' such types.')}`;
+  // Peter 2026-12-31: emphatic. Nearly every real comparison has exclusive types (all 20 examples do: 12% to 97% of types)
   if (meas.asymmetric) lines.push([t('(It depends on which system comes first.)'), 18]);
+  lines.push(['', 6], ['\\textbf{This is almost always the case for real systems.}', 22]);
   lines.push(['', 12], [here, 21], ['', 12], [t('The map shows the finite part: types'), 18], [t('found in both systems, and their contours.'), 18]);
   const gap = (sz: number) => sz * 1.7;
   const hTot = lines.reduce((a, [, sz]) => a + gap(sz), 0);
@@ -799,7 +801,7 @@ function infiniteNote(meas: Measure, alpha: number, m: Mixed, x: number, yTop: n
     o.push(...burst(bx, by, 96));
     y += burstH;
   }
-  for (const [l, sz] of lines) { y += gap(sz); if (l) o.push(tex(l, x, y, { size: sz, anchor: 'middle', color: COLORS.note })); }
+  for (const [l, sz] of lines) { y += gap(sz); if (l) o.push(tex(l, x, y, { size: sz, anchor: 'middle', color: l.startsWith('\\textbf') ? COLORS.ink : COLORS.note })); }
   return o;
 }
 
